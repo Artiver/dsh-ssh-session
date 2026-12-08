@@ -22,7 +22,7 @@
     "ssh-hosts.example.json"
   ],
   "scripts": {
-    "test": "node --test test/",
+    "test": "node --test test/*.test.mjs",
     "pack": "node scripts/pack.mjs"
   },
   "engines": {

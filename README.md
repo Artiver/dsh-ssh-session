@@ -148,8 +148,10 @@ npm run pack
 ## 测试
 
 ```sh
-node --test test/
+node --test test/*.test.mjs
 ```
+
+参数要写成文件模式，不要写成目录 `test/`：Node 24 把它当作匹配到目录本身的通配模式，随后把目录当作文件执行并报 `Cannot find module`；Node 20 则会执行目录里的全部 `.mjs` 文件，包括下面需要 DSH 运行时的冒烟测试。
 
 测试用 ssh2 自带的服务端实现了一个本地模拟主机，覆盖登录、`su` 密码应答、密码错误不重试、主机指纹变化拒绝、提示符标记，以及进程内会话的发送、读取、中断和关闭等行为。模拟主机需要在某个 `node_modules` 目录里有 `ssh2`；测试会依次在插件目录、当前 profile 和 DSH 源码仓库中查找，也可以用 `DSH_SSH_TEST_MODULES` 指定。
 

@@ -140,6 +140,20 @@ function provideDependencies(target, settings) {
 
 const INSTALL_ARGUMENTS = ['--omit=dev', '--no-package-lock', '--no-audit', '--no-fund', '--ignore-scripts']
 
+/**
+ * The test files of a copy, named one by one. `node --test` takes its arguments as glob patterns,
+ * so a bare `test/` matches the directory itself, which Node 24 then runs as if it were a file and
+ * cannot load. Only the `*.test.mjs` files are tests: the tests import the fake host, and the
+ * smoke test needs the DSH runtime.
+ * @param target - the copy whose tests run.
+ * @returns the test files, as paths relative to the copy.
+ */
+function testFiles(target) {
+  const files = readdirSync(join(target, 'test')).filter((name) => name.endsWith('.test.mjs')).sort()
+  if (files.length === 0) fail('no *.test.mjs file was found in the test directory; the tests would not run')
+  return files.map((name) => `test/${name}`)
+}
+
 /* A zip writer for the archive: local headers, then the central directory, then its end record. */
 
 /* A zip stores an unsigned 32-bit checksum; zlib.crc32 of some Node versions returns a signed one. */
@@ -231,7 +245,7 @@ function main() {
     provideDependencies(target, settings)
     if (settings.test) {
       console.log('pack: running the tests in the temporary copy')
-      run(process.execPath, ['--test', 'test/'], target)
+      run(process.execPath, ['--test', ...testFiles(target)], target)
     }
     const packed = filesBelow(target)
       .filter((file) => !DEVELOPMENT_ONLY.has(file.split(sep)[0]))
