@@ -19,9 +19,11 @@
     "docs",
     "icon.svg",
     "README.md",
-    "ssh-hosts.example.json"  ],
+    "ssh-hosts.example.json"
+  ],
   "scripts": {
-    "test": "node --test test/"
+    "test": "node --test test/",
+    "pack": "node scripts/pack.mjs"
   },
   "engines": {
     "node": ">=20"

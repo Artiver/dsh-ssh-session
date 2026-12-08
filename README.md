@@ -42,6 +42,26 @@ dsh-ssh-session（Host 插件）        为每个主机别名注册一个 ssh/<�
 
 以本地目录方式添加的 bundle 是按链接安装的，DSH 不会为它安装依赖，所以安装包里直接带有 `node_modules`。
 
+### 打包
+
+在插件目录运行：
+
+```sh
+npm run pack
+```
+
+脚本会把 `package.json` 的 `files` 列出的文件和 `package.json` 本身复制到临时目录，在副本里安装运行依赖并运行测试，然后写成 zip。压缩包默认写在插件目录的上一级，名为 `dsh-ssh-session-<版本号>.zip`，顶层是 `dsh-ssh-session` 目录。
+
+压缩包里只有插件运行所需的文件（`index.js`、`lib`、`cordis.patch.yml`、`locale`、`icon.svg`、`node_modules`）和给人看的说明（`README.md`、`docs`、`ssh-hosts.example.json`）。`test` 和 `scripts` 目录只在打包时用来运行测试，不会进入压缩包。
+
+| 选项 | 说明 |
+| --- | --- |
+| `--out <路径>` | 指定压缩包的输出位置 |
+| `--no-install` | 不联网安装依赖，改为复制插件目录里已有的 `node_modules` |
+| `--no-test` | 不在副本里运行测试 |
+
+主机文件 `ssh-hosts.json` 和信任库 `known-hosts.json` 不会被复制，放在插件目录里也不会进入压缩包。
+
 ## 主机文件
 
 把 `ssh-hosts.example.json` 复制为 `ssh-hosts.json`（与插件同目录），或者用 `hostsFile` 指向另一个文件，例如工作空间里的文件。插件每隔几秒重新读取，新增主机不需要重新加载。
