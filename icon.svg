@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="SSH sessions">
+  <rect width="64" height="64" rx="14" fill="#1f2937"/>
+  <rect x="9" y="13" width="46" height="31" rx="5" fill="#111827" stroke="#60a5fa" stroke-width="2"/>
+  <path d="M16 23l6 5-6 5" fill="none" stroke="#34d399" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M27 33h11" fill="none" stroke="#e5e7eb" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="46" cy="46" r="11" fill="#f59e0b"/>
+  <circle cx="42.5" cy="46" r="3.2" fill="#1f2937"/>
+  <path d="M45.5 46h8.5M51 46v4" fill="none" stroke="#1f2937" stroke-width="2.6" stroke-linecap="round"/>
+</svg>

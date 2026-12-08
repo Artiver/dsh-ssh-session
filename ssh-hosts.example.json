@@ -1,0 +1,22 @@
+{
+  "_comment": "Copy this file to ssh-hosts.json beside the plugin (or point the plugin's hostsFile setting at it) and fill in your hosts. Only the alias is ever shown to the model.",
+  "hosts": {
+    "router": {
+      "host": "192.168.1.1",
+      "port": 22,
+      "username": "admin",
+      "password": "replace-with-the-login-password",
+      "rootUsername": "root",
+      "rootPassword": "replace-with-the-root-password"
+    },
+    "nas": {
+      "host": "192.168.1.20",
+      "port": 22,
+      "username": "ubuntu",
+      "password": "replace-with-the-login-password",
+      "rootUsername": "root",
+      "rootPassword": "replace-with-the-root-password",
+      "via": "router"
+    }
+  }
+}

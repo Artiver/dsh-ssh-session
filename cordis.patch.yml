@@ -1,0 +1,24 @@
+# dsh-ssh-session bundle layer.
+#
+# One isolated `terminals` registry serves the shipped terminal tools and this
+# bundle's SSH backend, so the session stays private to this composition.
+# Do not also enable a composition that mounts `@deepseek-ai/dsh-tool-terminal`
+# (for example the optional terminal bundle): tool names are global, and a
+# second copy would collide with the six `terminal_*` tools.
+#
+# The backend reads `ssh-hosts.json` beside the plugin by default; set
+# `hostsFile` to another path to keep the host table elsewhere.
+- insert:
+    - id: ssh-session-terminals
+      name: cordis:group
+      group: true
+      isolate:
+        terminals: true
+      config:
+        - id: ssh-session-registry
+          name: '@deepseek-ai/dsh-terminal'
+        - id: ssh-session-tools
+          name: '@deepseek-ai/dsh-tool-terminal'
+        - id: ssh-session-backend
+          name: 'dsh-ssh-session'
+          config: {}

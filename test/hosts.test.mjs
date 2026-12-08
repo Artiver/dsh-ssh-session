@@ -1,0 +1,82 @@
+/**
+ * Unit tests of the host table: defaults, validation and secret-free messages.
+ * @module dsh-ssh-session/test/hosts
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { HostsError, listAliases, loadEntry, validateEntry } from '../lib/hosts.js'
+
+const VALID = { host: '10.0.0.5', port: 2222, username: 'ubuntu', password: 'login-secret', rootUsername: 'root', rootPassword: 'root-secret' }
+
+function tableWith(t, hosts) {
+  const directory = mkdtempSync(join(tmpdir(), 'dsh-ssh-session-hosts-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const file = join(directory, 'hosts.json')
+  writeFileSync(file, JSON.stringify({ hosts }))
+  return file
+}
+
+test('a complete entry validates with its defaults and keeps passwords untrimmed', () => {
+  const entry = validateEntry('nas', { ...VALID, port: undefined, rootUsername: undefined, password: ' spaced ' })
+  assert.deepEqual(entry, {
+    host: '10.0.0.5',
+    port: 22,
+    username: 'ubuntu',
+    password: ' spaced ',
+    rootUsername: 'root',
+    rootPassword: 'root-secret',
+  })
+})
+
+test('an invalid entry is reported by alias and field without any value', () => {
+  const cases = [
+    [{ ...VALID, host: '' }, 'hosts[nas].host must be a non-empty string'],
+    [{ ...VALID, port: 70_000 }, 'hosts[nas].port must be an integer from 1 to 65535'],
+    [{ ...VALID, rootUsername: 'root; rm -rf /' }, 'hosts[nas].rootUsername must be an account name'],
+    [{ ...VALID, suPromptPattern: '(' }, 'hosts[nas].suPromptPattern must be a regular expression'],
+    [null, 'hosts[nas] must be an object'],
+  ]
+  for (const [raw, message] of cases) {
+    assert.throws(() => validateEntry('nas', raw), (error) => error instanceof HostsError && error.message === message)
+  }
+  assert.throws(() => validateEntry('bad alias!', VALID), /host entry name/)
+})
+
+test('loadEntry resolves the jump host and refuses missing or nested jumps', (t) => {
+  const file = tableWith(t, {
+    router: VALID,
+    nas: { ...VALID, host: '10.0.0.20', via: 'router' },
+    loop: { ...VALID, via: 'nas' },
+    dangling: { ...VALID, via: 'nowhere' },
+  })
+  const { entry, jump } = loadEntry(file, 'nas')
+  assert.equal(entry.via, 'router')
+  assert.equal(jump.host, '10.0.0.5')
+  assert.throws(() => loadEntry(file, 'loop'), /cannot itself use "via"/)
+  assert.throws(() => loadEntry(file, 'dangling'), /jumps through "nowhere", which is not configured/)
+  assert.throws(() => loadEntry(file, 'unknown'), /host "unknown" is not configured/)
+})
+
+test('listAliases keeps valid hosts and reports each invalid one', (t) => {
+  const file = tableWith(t, { zeta: VALID, alpha: VALID, broken: { ...VALID, password: '' }, 'bad name': VALID })
+  assert.deepEqual(listAliases(file), {
+    aliases: ['alpha', 'zeta'],
+    problems: ['a host entry name may use letters, digits, ".", "_" and "-" only', 'hosts[broken].password must be a non-empty string'],
+  })
+})
+
+test('an unreadable or malformed host file fails without naming its path or contents', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'dsh-ssh-session-hosts-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const missing = join(directory, 'missing.json')
+  assert.throws(() => listAliases(missing), (error) => error instanceof HostsError && !error.message.includes(directory))
+  const malformed = join(directory, 'malformed.json')
+  writeFileSync(malformed, '{"hosts": [')
+  assert.throws(() => listAliases(malformed), /not valid JSON/)
+  const wrong = join(directory, 'wrong.json')
+  writeFileSync(wrong, JSON.stringify({ hosts: [] }))
+  assert.throws(() => loadEntry(wrong, 'nas'), /must contain an object with a "hosts" record/)
+})

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "SSH 会话",
+    "description": "在已配置的主机上打开持久的 root shell，由智能体通过终端工具操作，在受限沙箱模式下也可使用。连接信息和密码只保存在本地主机文件里，不会进入对话。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

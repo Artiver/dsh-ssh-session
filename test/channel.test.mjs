@@ -1,0 +1,247 @@
+/**
+ * Tests of the in-process session against the local fake SSH host.
+ * @module dsh-ssh-session/test/channel
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { ChannelSession, holdIncomplete, openChannelSession, printable } from '../lib/channel-session.js'
+import { loadEntry } from '../lib/hosts.js'
+import { ssh2Directory, startFakeHost } from './fake-host.mjs'
+
+const ACCOUNT = { username: 'ubuntu', password: 'login-secret', rootPassword: 'root-secret' }
+
+/** A plugin configuration for one session, with the fast timings of a test. */
+function configFor(t, port, account, overrides = {}) {
+  const directory = mkdtempSync(join(tmpdir(), 'dsh-ssh-session-channel-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const hosts = join(directory, 'hosts.json')
+  writeFileSync(hosts, JSON.stringify({ hosts: { fake: { host: '127.0.0.1', port, ...account } } }))
+  return {
+    hostsFile: hosts,
+    knownHostsFile: join(directory, 'known-hosts.json'),
+    hostKeyPolicy: 'tofu',
+    connectTimeoutMs: 8_000,
+    suPromptTimeoutMs: 5_000,
+    promptTailGraceMs: 60,
+    idleSilenceMs: 150,
+    markerIdleMs: 500,
+    timeoutMs: 3_000,
+    maxReadBytes: 65_536,
+    scrollbackLines: 100,
+    scrollbackMaxBytes: 65_536,
+    cols: 120,
+    rows: 30,
+    promptMarker: true,
+    moduleDirs: [ssh2Directory()],
+    ...overrides,
+  }
+}
+
+async function open(t, port, account = ACCOUNT, overrides) {
+  const config = configFor(t, port, account, overrides)
+  const session = await openChannelSession(config, loadEntry(config.hostsFile, 'fake'))
+  // A failed assertion must not leave the connection open: the fake host waits for it to close.
+  t.after(() => session.close('test teardown'))
+  return session
+}
+
+test('the Host process opens a root shell, answers su once and keeps every password out of the output', async (t) => {
+  const host = await startFakeHost(ACCOUNT)
+  t.after(host.close)
+  const session = await open(t, host.port)
+
+  assert.equal(session.marker, true)
+  assert.match(session.motd, /Linux fake 6\.1/)
+  assert.match(session.motd, /root@fake:~#/)
+  assert.ok(!session.motd.includes('root-secret'))
+  assert.ok(!session.motd.includes('login-secret'))
+  // The setup line the session typed is not shown to the model.
+  assert.ok(!session.motd.includes('PROMPT_COMMAND'))
+  assert.deepEqual(host.log.filter(([kind]) => kind === 'su'), [['su', 'accepted']])
+  assert.deepEqual(session.status(), { kind: 'running' })
+  await session.close('test done')
+})
+
+test('a send ends as stdin_read when the remote prompt returns and carries the output since', async (t) => {
+  const host = await startFakeHost(ACCOUNT)
+  t.after(host.close)
+  const session = await open(t, host.port)
+
+  const result = await session.startSend({ text: 'echo hello', submit: true }).done
+  assert.equal(result.waitReason, 'stdin_read')
+  assert.match(result.viewport, /hello/)
+  assert.match(result.viewport, /root@fake:~# echo hello/)
+  assert.deepEqual(result.sessionStatus, { kind: 'running' })
+
+  const page = session.read({ count: 10 })
+  assert.ok(page.text.includes('hello'))
+  assert.ok(page.text.includes('root@fake:~#'))
+  assert.equal(page.truncated, false)
+  await session.close('test done')
+})
+
+test('a send submitted without Enter stays incomplete until the next line', async (t) => {
+  const host = await startFakeHost(ACCOUNT)
+  t.after(host.close)
+  const session = await open(t, host.port)
+
+  const result = await session.startSend({ text: 'echo deferred', submit: false }).done
+  assert.equal(result.waitReason, 'inferred_idle')
+  assert.ok(!host.log.some(([kind, command]) => kind === 'command' && command === 'echo deferred'))
+  const completed = await session.startSend({ text: '', submit: true }).done
+  assert.match(completed.viewport, /deferred/)
+  await session.close('test done')
+})
+
+test('with marker support a quiet command is not reported idle before the longer marker idle', async (t) => {
+  const host = await startFakeHost(ACCOUNT)
+  t.after(host.close)
+  const session = await open(t, host.port)
+
+  const startedAt = Date.now()
+  const result = await session.startSend({ text: 'sleep 2', submit: true }).done
+  assert.equal(result.waitReason, 'inferred_idle')
+  assert.ok(Date.now() - startedAt >= 400)
+  await session.close('test done')
+})
+
+test('without the prompt marker a quiet command is reported idle after the idle silence', async (t) => {
+  const host = await startFakeHost(ACCOUNT)
+  t.after(host.close)
+  const session = await open(t, host.port, ACCOUNT, { promptMarker: false })
+
+  assert.equal(session.marker, false)
+  const result = await session.startSend({ text: 'sleep 5', submit: true }).done
+  assert.equal(result.waitReason, 'inferred_idle')
+  assert.ok(!host.log.some(([kind, command]) => kind === 'command' && String(command).startsWith('export')))
+  await session.close('test done')
+})
+
+test('the end of the remote shell settles a pending send and marks the session exited', async (t) => {
+  const host = await startFakeHost(ACCOUNT)
+  t.after(host.close)
+  const session = await open(t, host.port)
+
+  const send = session.startSend({ text: 'exit', submit: true })
+  const result = await send.done
+  assert.equal(result.waitReason, 'session_exit')
+  assert.deepEqual(result.sessionStatus, { kind: 'exited', exitCode: 0, signal: null })
+  assert.deepEqual(session.status(), { kind: 'exited', exitCode: 0, signal: null })
+  await session.closed
+  assert.throws(() => session.startSend({ text: 'ls', submit: true }), /has ended/)
+})
+
+test('interrupts travel as keys and the other signals end the remote session', async (t) => {
+  const host = await startFakeHost(ACCOUNT)
+  t.after(host.close)
+  const session = await open(t, host.port)
+
+  assert.deepEqual(await session.signal('SIGINT'), { delivered: true, targetPgid: 0 })
+  assert.deepEqual(await session.signal('SIGTSTP'), { delivered: true, targetPgid: 0 })
+  for (let waited = 0; !host.log.some(([kind]) => kind === 'key') && waited < 2_000; waited += 20) await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.deepEqual(host.log.filter(([kind]) => kind === 'key'), [['key', 'interrupt'], ['key', 'suspend']])
+
+  assert.deepEqual(await session.signal('SIGTERM'), { delivered: true, targetPgid: 0 })
+  await session.closed
+  assert.equal(session.status().kind, 'exited')
+})
+
+test('a cancelled send interrupts the command it started', async (t) => {
+  const host = await startFakeHost(ACCOUNT)
+  t.after(host.close)
+  const session = await open(t, host.port)
+
+  const stop = new AbortController()
+  const send = session.startSend({ text: 'sleep 5', submit: true, signal: stop.signal })
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  stop.abort()
+  const result = await send.done
+  assert.equal(result.waitReason, 'session_exit')
+  assert.deepEqual(result.sessionStatus, { kind: 'running' })
+  for (let waited = 0; !host.log.some(([kind]) => kind === 'key') && waited < 2_000; waited += 20) await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.ok(host.log.some(([kind, name]) => kind === 'key' && name === 'interrupt'))
+  await session.close('test done')
+})
+
+test('only one send runs at a time', async (t) => {
+  const host = await startFakeHost(ACCOUNT)
+  t.after(host.close)
+  const session = await open(t, host.port)
+  const send = session.startSend({ text: 'sleep 5', submit: true })
+  assert.throws(() => session.startSend({ text: 'ls', submit: true }), /active send/)
+  await session.close('test done')
+  await send.done
+})
+
+test('a rejected root password ends the session with one attempt and no secret in the message', async (t) => {
+  const host = await startFakeHost(ACCOUNT)
+  t.after(host.close)
+  const config = configFor(t, host.port, { ...ACCOUNT, rootPassword: 'wrong-secret' })
+
+  await assert.rejects(openChannelSession(config, loadEntry(config.hostsFile, 'fake')), (error) => {
+    assert.equal(error.message, 'su rejected the root password')
+    return true
+  })
+  assert.deepEqual(host.log.filter(([kind]) => kind === 'su'), [['su', 'rejected']])
+})
+
+test('a rejected login is reported without its password', async (t) => {
+  const host = await startFakeHost(ACCOUNT)
+  t.after(host.close)
+
+  await assert.rejects(open(t, host.port, { ...ACCOUNT, password: 'wrong-login' }), (error) => {
+    assert.equal(error.message, 'the host rejected the login account or password')
+    return true
+  })
+})
+
+test('a changed host key is refused and a strict policy refuses unknown hosts', async (t) => {
+  const first = await startFakeHost(ACCOUNT)
+  const config = configFor(t, first.port, ACCOUNT)
+  const trusted = await openChannelSession(config, loadEntry(config.hostsFile, 'fake'))
+  await trusted.close('test done')
+  await first.close()
+
+  const second = await startFakeHost(ACCOUNT, first.port)
+  t.after(second.close)
+  await assert.rejects(openChannelSession(config, loadEntry(config.hostsFile, 'fake')), /host key is not trusted/)
+  await assert.rejects(
+    openChannelSession({ ...config, knownHostsFile: join(config.knownHostsFile, '..', 'strict.json'), hostKeyPolicy: 'strict' }, loadEntry(config.hostsFile, 'fake')),
+    /host key is not trusted/,
+  )
+  assert.deepEqual(second.log, [])
+})
+
+test('when the shell does not accept the marker setup, the session cancels the pending line and starts at a prompt', async (t) => {
+  const host = await startFakeHost({ ...ACCOUNT, rejectMarkerSetup: true })
+  t.after(host.close)
+  const session = await open(t, host.port)
+
+  assert.equal(session.marker, false)
+  assert.ok(!session.motd.endsWith('> '), 'the session must not start at a continuation prompt')
+  const result = await session.startSend({ text: 'echo recovered', submit: true }).done
+  assert.match(result.viewport, /recovered/)
+  assert.ok(host.log.some(([kind, command]) => kind === 'command' && command === 'echo recovered'))
+  await session.close('test done')
+})
+
+test('retained output stays inside its line and byte bounds', () => {
+  const session = Object.create(ChannelSession.prototype)
+  Object.assign(session, { options: { scrollbackLines: 3, scrollbackMaxBytes: 1000 }, lines: [], bytes: 0, partial: '', evicted: false, hidden: undefined, active: undefined })
+  for (let index = 0; index < 10; index += 1) session.pushLine(`line ${index}`)
+  assert.deepEqual(session.lines, ['line 7', 'line 8', 'line 9'])
+  assert.equal(session.evicted, true)
+  const page = session.read({ offset: 1, count: 2 })
+  assert.equal(page.text, 'line 7\nline 8')
+  assert.equal(page.truncated, true)
+})
+
+test('output helpers remove control sequences and carry a sequence cut by a chunk', () => {
+  assert.equal(printable('\u001b]0;title\u0007abc\r\n\u001b[31mred\u001b[0m\r'), 'abc\nred')
+  assert.deepEqual(holdIncomplete('ok \u001b]300'), { text: 'ok ', carry: '\u001b]300' })
+  assert.deepEqual(holdIncomplete('ok \u001b]3008;\u0007'), { text: 'ok \u001b]3008;\u0007', carry: '' })
+  assert.deepEqual(holdIncomplete('plain'), { text: 'plain', carry: '' })
+})
