@@ -63,7 +63,7 @@ npm run pack
 
 ## 主机文件
 
-把 `ssh-hosts.example.json` 复制为 `ssh-hosts.json`（与插件同目录），或者用 `hostsFile` 指向另一个文件，例如工作空间里的文件。插件每隔几秒重新读取，新增主机不需要重新加载。
+把 `ssh-hosts.example.json` 复制为 `ssh-hosts.json`（与插件同目录），或者用 `hostsFile` 指向另一个文件，例如工作空间里的文件。插件在启动时和每次请求模型之前检查这个文件，内容有变化才重新读取，新增主机不需要重新加载。
 
 ```json
 {
@@ -97,7 +97,7 @@ npm run pack
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
 | `hostsFile` | 插件目录下的 `ssh-hosts.json` | 主机文件路径，相对路径相对于插件目录 |
-| `hostsRescanMs` | `5000` | 重新读取主机文件的间隔，`0` 表示不重新读取 |
+| `hostsRescanMs` | `0` | 可选的定时检查间隔（毫秒）。默认只按需检查；填正数时另外每隔这段时间检查一次主机文件 |
 | `approval` | `never` | `always` 时每个会话打开前先询问用户 |
 | `hostKeyPolicy` | `tofu` | 首次连接记录主机指纹；`strict` 拒绝未知主机。指纹变化总是拒绝 |
 | `knownHostsFile` | `$DSH_HOME/state/dsh-ssh-session/known-hosts.json` | 信任库 |
@@ -110,7 +110,7 @@ npm run pack
 
 ## 模型看到什么
 
-系统提示里有一段固定的说明，列出可用的类型，例如 `ssh/router`、`ssh/nas`，并说明：连接信息和密码来自配置、不要询问或输入密码；会话中的命令以 root 执行、不再逐条审批；`cwd` 参数对 SSH 会话无效。
+系统提示里有一段说明，列出当前可用的类型，例如 `ssh/router`、`ssh/nas`，并说明：连接信息和密码来自配置、不要询问或输入密码；会话中的命令以 root 执行、不再逐条审批；`cwd` 参数对 SSH 会话无效。
 
 打开会话后，返回给模型的是远端的初始输出和提示符。主机地址、端口、账号和密码不会出现在工具参数、工具结果或系统提示里。
 
@@ -134,7 +134,7 @@ npm run pack
 
 | 现象 | 处理方法 |
 | --- | --- |
-| 模型说没有可用的 SSH 主机 | `ssh-hosts.json` 不存在或内容有误。查看 DSH 日志里的 `ssh-session` 警告，修改后等待几秒即可，不需要重新加载。 |
+| 模型说没有可用的 SSH 主机 | `ssh-hosts.json` 不存在或内容有误。查看 DSH 日志里的 `ssh-session` 警告，修改后从下一次模型请求起生效，不需要重新加载。 |
 | 打开会话时报 `the host key is not trusted` | 主机指纹与首次连接时记录的不一致，或者 `hostKeyPolicy` 是 `strict`。确认主机没有被冒充后，删除 `knownHostsFile` 里对应的条目。 |
 | 打开会话时报 `su rejected the root password` 或 `the host rejected the login account or password` | 检查主机文件里对应别名的密码。插件不会重试。 |
 | 打开会话时报 `the ssh2 module is not installed` | 插件目录里没有 `node_modules`。使用完整的安装包，或在插件目录运行 `npm install --omit=dev`。 |

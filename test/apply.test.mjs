@@ -1,0 +1,146 @@
+/**
+ * Tests of the plugin's registration: the backends follow the host file, and the
+ * model guidance survives a broken one.
+ * @module dsh-ssh-session/test/apply
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { apply, resolveConfig } from '../index.js'
+
+const ENTRY = { host: '10.0.0.5', username: 'ubuntu', password: 'login-secret', rootPassword: 'root-secret' }
+
+/** Modification times move forward by a growing offset, so no two writes in these tests share one. */
+let offset = 0
+
+/** The host file with one valid entry per alias. */
+function hostTable(aliases) {
+  return JSON.stringify({ hosts: Object.fromEntries(aliases.map((alias) => [alias, ENTRY])) })
+}
+
+/** Write text to a file with a modification time later than that of any earlier write. */
+function writeLater(file, text) {
+  writeFileSync(file, text)
+  const time = new Date(Date.now() + (offset += 60_000))
+  utimesSync(file, time, time)
+}
+
+/** A plugin context that records what the plugin registers. */
+function harness(t) {
+  const directory = mkdtempSync(join(tmpdir(), 'dsh-ssh-session-apply-'))
+  const state = { backends: [], sections: [], warnings: [], effects: [] }
+  t.after(() => {
+    for (const dispose of state.effects.splice(0)) dispose?.()
+    rmSync(directory, { recursive: true, force: true })
+  })
+  const ctx = {
+    logger: { warn: (message) => state.warnings.push(message) },
+    effect: (setup) => {
+      const dispose = setup()
+      state.effects.push(dispose)
+      return dispose
+    },
+    terminals: {
+      registerBackend: (backend) => {
+        state.backends.push(backend)
+        return () => {
+          const index = state.backends.indexOf(backend)
+          if (index >= 0) state.backends.splice(index, 1)
+        }
+      },
+    },
+    systemPrompt: {
+      getSectionOrder: () => 1710,
+      section: (definition) => {
+        state.sections.push(definition)
+        return () => {}
+      },
+    },
+  }
+  return { ctx, hostsFile: join(directory, 'hosts.json'), state }
+}
+
+/** @param state - what a harness recorded. @returns the registered backend types. */
+const types = (state) => state.backends.map((backend) => backend.type)
+
+/** @param state - what a harness recorded. @returns the guidance resolved for the next model step. */
+const guidanceNow = (state) => state.sections[0].text()
+
+test('the host file is checked on demand, and on a timer only when one is configured', async (t) => {
+  assert.equal(resolveConfig({}, tmpdir()).hostsRescanMs, 0)
+  const { ctx, hostsFile, state } = harness(t)
+  apply(ctx, { hostsFile })
+  assert.deepEqual(types(state), [])
+  writeLater(hostsFile, hostTable(['nas']))
+  // Nothing polls: the file is read when the guidance is resolved.
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  assert.deepEqual(types(state), [])
+  guidanceNow(state)
+  assert.deepEqual(types(state), ['ssh/nas'])
+
+  const timed = harness(t)
+  apply(timed.ctx, { hostsFile: timed.hostsFile, hostsRescanMs: 20 })
+  writeLater(timed.hostsFile, hostTable(['router']))
+  const deadline = Date.now() + 5_000
+  while (types(timed.state).length === 0 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  assert.deepEqual(types(timed.state), ['ssh/router'])
+})
+
+test('the guidance is registered once and offers a host added after startup at the next model step', (t) => {
+  const { ctx, hostsFile, state } = harness(t)
+  writeLater(hostsFile, hostTable(['nas']))
+  apply(ctx, { hostsFile })
+  assert.equal(state.sections.length, 1)
+  assert.deepEqual(types(state), ['ssh/nas'])
+  assert.match(guidanceNow(state), /Configured hosts: "ssh\/nas"\./)
+
+  writeLater(hostsFile, hostTable(['nas', 'router']))
+  assert.match(guidanceNow(state), /Configured hosts: "ssh\/nas", "ssh\/router"\./)
+  assert.deepEqual(types(state), ['ssh/nas', 'ssh/router'])
+  assert.equal(state.sections.length, 1)
+})
+
+test('a host removed from the file can no longer be opened', (t) => {
+  const { ctx, hostsFile, state } = harness(t)
+  writeLater(hostsFile, hostTable(['nas', 'router']))
+  apply(ctx, { hostsFile })
+  writeLater(hostsFile, hostTable(['router']))
+  assert.match(guidanceNow(state), /Configured hosts: "ssh\/router"\./)
+  assert.deepEqual(types(state), ['ssh/router'])
+})
+
+test('a missing or broken host file is logged once per change and never breaks the guidance', (t) => {
+  const { ctx, hostsFile, state } = harness(t)
+  apply(ctx, { hostsFile })
+  assert.match(guidanceNow(state), /Configured hosts: none yet\./)
+  guidanceNow(state)
+  assert.deepEqual(state.warnings, ['ssh-session: cannot read the SSH host file (ENOENT); no SSH host can be opened until the file is fixed'])
+
+  writeLater(hostsFile, hostTable(['nas']))
+  assert.match(guidanceNow(state), /Configured hosts: "ssh\/nas"\./)
+  guidanceNow(state)
+  assert.equal(state.warnings.length, 1)
+
+  writeLater(hostsFile, '{"hosts": [')
+  assert.match(guidanceNow(state), /Configured hosts: none yet\./)
+  guidanceNow(state)
+  assert.deepEqual(state.warnings, [
+    'ssh-session: cannot read the SSH host file (ENOENT); no SSH host can be opened until the file is fixed',
+    'ssh-session: the SSH host file is not valid JSON; no SSH host can be opened until the file is fixed',
+  ])
+})
+
+test('an invalid entry is logged when it appears and not at every check', (t) => {
+  const { ctx, hostsFile, state } = harness(t)
+  writeLater(hostsFile, JSON.stringify({ hosts: { nas: ENTRY, broken: { ...ENTRY, password: '' } } }))
+  apply(ctx, { hostsFile })
+  assert.deepEqual(types(state), ['ssh/nas'])
+  assert.deepEqual(state.warnings, ['ssh-session: hosts[broken].password must be a non-empty string; that host cannot be opened'])
+  guidanceNow(state)
+  guidanceNow(state)
+  assert.equal(state.warnings.length, 1)
+})

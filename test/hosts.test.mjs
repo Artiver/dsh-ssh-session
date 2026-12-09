@@ -4,12 +4,22 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { HostsError, listAliases, loadEntry, validateEntry } from '../lib/hosts.js'
+import { HostsError, aliasReader, listAliases, loadEntry, validateEntry } from '../lib/hosts.js'
 
 const VALID = { host: '10.0.0.5', port: 2222, username: 'ubuntu', password: 'login-secret', rootUsername: 'root', rootPassword: 'root-secret' }
+
+/** Modification times move forward by a growing offset, so no two writes in these tests share one. */
+let offset = 0
+
+/** Write text to a file with a modification time later than that of any earlier write. */
+function writeLater(file, text) {
+  writeFileSync(file, text)
+  const time = new Date(Date.now() + (offset += 60_000))
+  utimesSync(file, time, time)
+}
 
 function tableWith(t, hosts) {
   const directory = mkdtempSync(join(tmpdir(), 'dsh-ssh-session-hosts-'))
@@ -79,4 +89,37 @@ test('an unreadable or malformed host file fails without naming its path or cont
   const wrong = join(directory, 'wrong.json')
   writeFileSync(wrong, JSON.stringify({ hosts: [] }))
   assert.throws(() => loadEntry(wrong, 'nas'), /must contain an object with a "hosts" record/)
+})
+
+test('the alias reader reads a file again only after it changed', (t) => {
+  const file = tableWith(t, { nas: VALID })
+  let reads = 0
+  const read = aliasReader((path) => {
+    reads += 1
+    return listAliases(path)
+  })
+  const first = read(file)
+  assert.deepEqual(first.aliases, ['nas'])
+  // A caller cannot change what was remembered, and an unchanged file is not read again.
+  first.aliases.push('injected')
+  assert.deepEqual(read(file), { aliases: ['nas'], problems: [] })
+  assert.equal(reads, 1)
+  // A renamed entry keeps the size of the file, so only the modification time tells.
+  writeLater(file, JSON.stringify({ hosts: { box: VALID } }))
+  assert.deepEqual(read(file).aliases, ['box'])
+  assert.equal(reads, 2)
+})
+
+test('the alias reader does not remember a file it could not read, so a repair is noticed at once', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'dsh-ssh-session-hosts-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const file = join(directory, 'hosts.json')
+  const read = aliasReader()
+  assert.throws(() => read(file), /cannot read the SSH host file/)
+  writeLater(file, JSON.stringify({ hosts: { nas: VALID } }))
+  assert.deepEqual(read(file).aliases, ['nas'])
+  writeLater(file, '{"hosts": [')
+  assert.throws(() => read(file), /not valid JSON/)
+  writeLater(file, JSON.stringify({ hosts: { nas: VALID, router: VALID } }))
+  assert.deepEqual(read(file).aliases, ['nas', 'router'])
 })

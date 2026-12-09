@@ -15,7 +15,7 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { SshBackend } from './lib/backend.js'
-import { listAliases } from './lib/hosts.js'
+import { aliasReader } from './lib/hosts.js'
 
 /** Cordis plugin name. */
 export const name = 'ssh-session'
@@ -44,7 +44,7 @@ export function expandPath(value) {
 export function resolveConfig(raw, here) {
   const config = {
     hostsFile: join(here, 'ssh-hosts.json'),
-    hostsRescanMs: 5_000,
+    hostsRescanMs: 0,
     knownHostsFile: join(DSH_HOME, 'state', 'dsh-ssh-session', 'known-hosts.json'),
     hostKeyPolicy: 'tofu',
     approval: 'never',
@@ -112,8 +112,10 @@ async function requestApproval(ctx, agent, reason, signal) {
 }
 
 /**
- * Register one backend per configured alias, the model guidance, and a periodic
- * rescan so that edits to the host file apply without reloading the plugin.
+ * Register one backend per configured alias and the model guidance. The guidance
+ * text is resolved before each model step, and that is when the host file is
+ * checked for changes, so an edit applies without reloading the plugin and
+ * nothing is read while no session runs, unless `hostsRescanMs` asks for a timer.
  * @param ctx - plugin context.
  * @param raw - the plugin row's `config`.
  */
@@ -141,18 +143,26 @@ export function apply(ctx, raw = {}) {
     ...config.approval === 'always' ? { approve: (agent, reason, signal) => requestApproval(ctx, agent, reason, signal) } : {},
   }
   const backends = new Map()
-  let listed
-  let section
+  const currentAliases = aliasReader()
+  let reported
 
-  const sync = () => {
+  /** Bring the registered backends in line with the host file and return its valid aliases. */
+  const refresh = () => {
     let result
+    const issues = []
     try {
-      result = listAliases(config.hostsFile)
+      result = currentAliases(config.hostsFile)
     } catch (error) {
-      warn(`${error.message}; no SSH host can be opened until the file is fixed`)
       result = { aliases: [], problems: [] }
+      issues.push(`${error.message}; no SSH host can be opened until the file is fixed`)
     }
-    for (const problem of result.problems) warn(`${problem}; that host cannot be opened`)
+    for (const problem of result.problems) issues.push(`${problem}; that host cannot be opened`)
+    // A problem is logged when it appears or changes, not at every check.
+    const known = issues.join('\n')
+    if (known !== reported) {
+      reported = known
+      for (const issue of issues) warn(issue)
+    }
     const wanted = new Set(result.aliases)
     for (const [alias, dispose] of backends) {
       if (wanted.has(alias)) continue
@@ -164,17 +174,29 @@ export function apply(ctx, raw = {}) {
       const backend = new SshBackend(alias, config, services)
       backends.set(alias, ctx.effect(() => ctx.terminals.registerBackend(backend), 'ssh-session.backend()'))
     }
-    const current = result.aliases.join('\n')
-    if (listed === current) return
-    listed = current
-    section?.()
-    section = ctx.systemPrompt.section({ name: 'tool:ssh-session', order: ctx.systemPrompt.getSectionOrder('TOOL_PTY_PANEL'), text: guidance(result.aliases) })
+    return result.aliases
   }
-  sync()
+
+  refresh()
+  ctx.systemPrompt.section({
+    name: 'tool:ssh-session',
+    order: ctx.systemPrompt.getSectionOrder('TOOL_PTY_PANEL'),
+    // Resolved before each model step: the model is about to choose a host, so every alias named
+    // here is registered by the time it may call terminal_open. A failure must not break the
+    // prompt, so the aliases that remain registered are offered instead.
+    text: () => {
+      try {
+        return guidance(refresh())
+      } catch (error) {
+        warn(`cannot refresh the host list (${error?.message ?? error})`)
+        return guidance([...backends.keys()].sort())
+      }
+    },
+  })
   if (config.hostsRescanMs > 0) {
     const timer = setInterval(() => {
       try {
-        sync()
+        refresh()
       } catch (error) {
         warn(`cannot refresh the host list (${error?.message ?? error})`)
       }
