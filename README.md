@@ -9,7 +9,7 @@ terminal_open(type: "ssh/nas")
         │
         ▼
 dsh-ssh-session（Host 插件）        为每个主机别名注册一个 ssh/<别名> 终端 backend
-        │  ssh2 连接 → su - root → 应答一次密码
+        │  ssh2 连接 → su - root → 应答一次密码（未配置 root 密码时直接使用登录 shell）
         ▼
 远端 root shell                      Host 进程通过一个 SSH 通道直接读写
 ```
@@ -86,9 +86,25 @@ npm run pack
 | `host` | 是 | 主机地址 |
 | `port` | 否 | 默认 22 |
 | `username`、`password` | 是 | 登录账号 |
-| `rootUsername`、`rootPassword` | `rootPassword` 是 | `su` 的目标账号和密码，账号默认为 `root` |
+| `rootUsername`、`rootPassword` | 否 | `su` 的目标账号和密码，账号默认为 `root`。两者都有值时才执行 `su` |
 | `via` | 否 | 跳板机的别名，跳板机不能再经由其他主机 |
 | `suPromptPattern` | 否 | 识别 `su` 密码提示的正则，默认匹配行尾的 `password:` 或 `密码：` |
+
+`rootUsername` 和 `rootPassword` 都有值时，会话登录后执行 `su` 并应答一次密码。只要有一个为空，就不执行 `su`，直接打开登录账号的 shell。以 root 直接登录的主机因此不需要再填 root 密码：
+
+```json
+{
+  "hosts": {
+    "vps": {
+      "host": "203.0.113.10",
+      "username": "root",
+      "password": "root 密码"
+    }
+  }
+}
+```
+
+插件不检查登录账号是否为 root，省略 `rootPassword` 的会话以登录账号的身份运行，见“已知限制”。
 
 校验失败的条目会被跳过并写入日志。日志和工具错误里只出现别名和字段名，不出现字段值和文件路径。
 
@@ -118,6 +134,7 @@ npm run pack
 
 - 只能打开主机文件中配置的主机。
 - 登录密码只用于 SSH 认证。root 密码只写入远端通道一次，由插件在 `su` 提示出现后写入，此时远端已关闭回显。第二次提示或认证失败文字会立即结束会话，不重试，避免账号被锁。
+- 条目没有配置 `rootPassword` 时不执行 `su`，插件不会向远端 shell 写入任何密码。
 - 会话里的每条命令都以 root 身份在远端执行。需要逐个确认时设置 `approval: always`。
 - SSH 连接由 DSH 的 Host 进程发起，不经过会话的本地沙箱。会话的沙箱模式只约束本地命令，对远端没有作用。
 - 智能体发送的文本和返回的输出都记录在会话日志里。远端 shell 打印的内容（包括显示主机名的提示符）对智能体可见。
@@ -128,6 +145,7 @@ npm run pack
 - 不要同时启用另一个挂载了 `@deepseek-ai/dsh-tool-terminal` 的组合（例如可选的终端 bundle），否则六个 `terminal_*` 工具会重名。
 - `terminal_signal` 的 `SIGINT`、`SIGTSTP` 以按键形式发往远端终端；其余信号通过关闭 SSH 通道让远端会话挂断。结果里的进程组编号固定为 `0`，因为远端前台进程组无法从本地获知。
 - 远端 root shell 不是 bash 或 zsh 时没有提示符标记，每次发送要等到输出静默才返回。
+- 不配置 `rootPassword` 的主机不执行 `su`，插件也不检查登录账号是否为 root。登录账号不是 root 时，会话以该账号的身份运行，而模型收到的说明仍然把 SSH 会话当作 root 会话。
 - 会话不跨 DSH 重启保留。
 
 ## 排查

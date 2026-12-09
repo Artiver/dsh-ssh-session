@@ -1,5 +1,5 @@
 {
-  "_comment": "Copy this file to ssh-hosts.json beside the plugin (or point the plugin's hostsFile setting at it) and fill in your hosts. Only the alias is ever shown to the model.",
+  "_comment": "Copy this file to ssh-hosts.json beside the plugin (or point the plugin's hostsFile setting at it) and fill in your hosts. Only the alias is ever shown to the model. su runs only when rootUsername and rootPassword both have a value; an entry that leaves them out, like vps below, opens the login shell of its own account.",
   "hosts": {
     "router": {
       "host": "192.168.1.1",
@@ -17,6 +17,12 @@
       "rootUsername": "root",
       "rootPassword": "replace-with-the-root-password",
       "via": "router"
+    },
+    "vps": {
+      "host": "203.0.113.10",
+      "port": 22,
+      "username": "root",
+      "password": "replace-with-the-root-password"
     }
   }
 }

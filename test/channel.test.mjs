@@ -65,6 +65,38 @@ test('the Host process opens a root shell, answers su once and keeps every passw
   await session.close('test done')
 })
 
+test('without a root password the session opens the login shell directly, without su and without waiting for a password prompt', async (t) => {
+  const account = { username: 'root', password: 'login-secret' }
+  const host = await startFakeHost(account)
+  t.after(host.close)
+  const config = configFor(t, host.port, account)
+  const startedAt = Date.now()
+  const session = await openChannelSession(config, loadEntry(config.hostsFile, 'fake'))
+  t.after(() => session.close('test teardown'))
+
+  // Nothing waits for a password prompt that never comes.
+  assert.ok(Date.now() - startedAt < config.suPromptTimeoutMs, 'the session opened only after the su prompt timeout')
+  assert.equal(session.marker, true)
+  assert.match(session.motd, /root@fake:~#/)
+  assert.deepEqual(host.log.filter(([kind]) => kind === 'shell' || kind === 'exec' || kind === 'su'), [['shell']])
+  const result = await session.startSend({ text: 'whoami', submit: true }).done
+  assert.equal(result.waitReason, 'stdin_read')
+  assert.match(result.viewport, /root/)
+  assert.ok(!session.text().includes('login-secret'))
+  await session.close('test done')
+})
+
+test('a blank rootUsername also skips su, and the root password is never written into the login shell', async (t) => {
+  const account = { username: 'root', password: 'login-secret', rootUsername: '', rootPassword: 'root-secret' }
+  const host = await startFakeHost(account)
+  t.after(host.close)
+  const session = await open(t, host.port, account)
+
+  assert.deepEqual(host.log.filter(([kind]) => kind === 'shell' || kind === 'exec' || kind === 'su'), [['shell']])
+  assert.ok(!session.text().includes('root-secret'))
+  await session.close('test done')
+})
+
 test('a send ends as stdin_read when the remote prompt returns and carries the output since', async (t) => {
   const host = await startFakeHost(ACCOUNT)
   t.after(host.close)

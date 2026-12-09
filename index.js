@@ -84,7 +84,7 @@ export function resolveConfig(raw, here) {
  */
 function guidance(aliases) {
   const hosts = aliases.length === 0 ? 'none yet' : aliases.map((alias) => `"ssh/${alias}"`).join(', ')
-  return 'SSH sessions: terminal_open with type "ssh/<host>" opens a persistent shell on that configured host and switches it to root with su. '
+  return 'SSH sessions: terminal_open with type "ssh/<host>" opens a persistent root shell on that configured host, by logging in as root or by switching to root with su. '
     + 'Nothing from the session is shown to the user unless you report it. '
     + `Configured hosts: ${hosts}. `
     + 'Connection details and passwords come from the host configuration and are never part of the conversation: do not ask for them, '

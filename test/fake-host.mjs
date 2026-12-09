@@ -1,7 +1,8 @@
 /**
  * A local SSH host for tests: ssh2's own server with password authentication,
- * a `su - root` that asks for a password, and a small root shell that supports
- * the prompt marker the session installs.
+ * a `su - root` that asks for a password, the login shell of the account on a
+ * `shell` request, and a small root shell that supports the prompt marker the
+ * session installs.
  * @module dsh-ssh-session/test/fake-host
  */
 import { generateKeyPairSync } from 'node:crypto'
@@ -68,6 +69,14 @@ export async function startFakeHost(settings, port = 0) {
           }
           log.push(['exec', info.command])
           fakeSu(ok(), settings, log)
+        })
+        session.on('shell', (ok) => {
+          // Without su the client asks for the login shell of the account that was authenticated.
+          log.push(['shell'])
+          const stream = ok()
+          const root = rootShell(stream, log, settings)
+          stream.on('data', (chunk) => root.input(chunk.toString('utf8')))
+          root.prompt('Linux fake 6.1 #1 SMP\r\n')
         })
       })
     })

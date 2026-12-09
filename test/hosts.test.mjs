@@ -38,7 +38,31 @@ test('a complete entry validates with its defaults and keeps passwords untrimmed
     password: ' spaced ',
     rootUsername: 'root',
     rootPassword: 'root-secret',
+    useSu: true,
   })
+})
+
+test('su runs only when both rootUsername and rootPassword have a value', () => {
+  const useSu = (raw) => validateEntry('nas', { ...VALID, ...raw }).useSu
+  assert.equal(useSu({}), true)
+  // rootUsername keeps its default, so leaving it out does not turn su off.
+  assert.equal(useSu({ rootUsername: undefined }), true)
+  assert.equal(useSu({ rootPassword: undefined }), false)
+  assert.equal(useSu({ rootPassword: '  ' }), false)
+  assert.equal(useSu({ rootUsername: '' }), false)
+  // Without su the session keeps the login account's shell, so both root settings stay empty.
+  assert.deepEqual(validateEntry('nas', { host: '10.0.0.5', username: 'root', password: 'login-secret' }), {
+    host: '10.0.0.5',
+    port: 22,
+    username: 'root',
+    password: 'login-secret',
+    rootUsername: 'root',
+    rootPassword: '',
+    useSu: false,
+  })
+  // A value that is present but is not text is a mistake, not a request to skip su.
+  assert.throws(() => validateEntry('nas', { ...VALID, rootPassword: 1234 }), /hosts\[nas\]\.rootPassword must be a non-empty string/)
+  assert.throws(() => validateEntry('nas', { ...VALID, rootUsername: null }), /hosts\[nas\]\.rootUsername must be a non-empty string/)
 })
 
 test('an invalid entry is reported by alias and field without any value', () => {
