@@ -11,9 +11,8 @@
  * `inject`, and the six tools are the shipped `dsh-tool-terminal` plugin row.
  * @module dsh-ssh-session
  */
-import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, dirname, join, resolve, sep } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { SshBackend } from './lib/backend.js'
 import { listAliases } from './lib/hosts.js'
@@ -25,7 +24,7 @@ export const inject = ['terminals', 'systemPrompt']
 
 const DSH_HOME = process.env.DSH_HOME ?? join(homedir(), '.dsh')
 const POSITIVE_INTEGERS = [
-  'hostsRescanMs', 'connectTimeoutMs', 'suPromptTimeoutMs', 'startupSilenceMs', 'startupTimeoutMs', 'probeIntervalMs',
+  'hostsRescanMs', 'connectTimeoutMs', 'suPromptTimeoutMs',
   'promptTailGraceMs', 'idleSilenceMs', 'markerIdleMs', 'timeoutMs', 'maxReadBytes', 'cols', 'rows', 'scrollbackLines', 'scrollbackMaxBytes',
 ]
 
@@ -33,21 +32,6 @@ const POSITIVE_INTEGERS = [
 export function expandPath(value) {
   const home = value === '~' ? homedir() : value.startsWith(`~${sep}`) || value.startsWith('~/') ? join(homedir(), value.slice(2)) : value
   return resolve(home)
-}
-
-/**
- * Find a Node executable on PATH. Only the sidebar mode needs it: the bridge
- * process there must read the keyboard, which the Host's GUI-subsystem runtime
- * cannot do inside a terminal on Windows.
- * @returns the executable path, or undefined when PATH has none.
- */
-export function findConsoleNode() {
-  for (const directory of (process.env.PATH ?? '').split(delimiter)) {
-    if (directory.trim() === '') continue
-    const candidate = join(directory, process.platform === 'win32' ? 'node.exe' : 'node')
-    if (existsSync(candidate)) return candidate
-  }
-  return undefined
 }
 
 /**
@@ -64,16 +48,10 @@ export function resolveConfig(raw, here) {
     knownHostsFile: join(DSH_HOME, 'state', 'dsh-ssh-session', 'known-hosts.json'),
     hostKeyPolicy: 'tofu',
     approval: 'never',
-    sidebar: false,
-    nodeExecutable: process.env.DSH_NODE_EXECUTABLE || process.execPath,
-    preferredShells: process.platform === 'win32' ? ['pwsh', 'powershell'] : [],
     cols: 160,
     rows: 40,
     connectTimeoutMs: 20_000,
     suPromptTimeoutMs: 30_000,
-    startupSilenceMs: 300,
-    startupTimeoutMs: 15_000,
-    probeIntervalMs: 500,
     promptTailGraceMs: 150,
     idleSilenceMs: 2_000,
     markerIdleMs: 10_000,
@@ -87,39 +65,27 @@ export function resolveConfig(raw, here) {
   for (const field of ['hostsFile', 'knownHostsFile']) {
     if (typeof config[field] !== 'string' || config[field].trim() === '') throw new Error(`ssh-session: ${field} must be a non-empty path`)
   }
-  if (typeof config.nodeExecutable !== 'string' || config.nodeExecutable.trim() === '') throw new Error('ssh-session: nodeExecutable must be a non-empty path')
   config.hostsFile = resolve(here, expandPath(config.hostsFile))
   config.knownHostsFile = resolve(expandPath(config.knownHostsFile))
   if (config.hostKeyPolicy !== 'tofu' && config.hostKeyPolicy !== 'strict') throw new Error('ssh-session: hostKeyPolicy must be "tofu" or "strict"')
   if (config.approval !== 'always' && config.approval !== 'never') throw new Error('ssh-session: approval must be "always" or "never"')
-  if (typeof config.sidebar !== 'boolean') throw new Error('ssh-session: sidebar must be true or false')
-  if (!Array.isArray(config.preferredShells) || config.preferredShells.some((shell) => typeof shell !== 'string' || shell.trim() === '')) {
-    throw new Error('ssh-session: preferredShells must be a list of shell names')
-  }
   for (const field of POSITIVE_INTEGERS) {
     if (!Number.isSafeInteger(config[field]) || config[field] < 0 || (field !== 'hostsRescanMs' && config[field] === 0)) {
       throw new Error(`ssh-session: ${field} must be a positive integer`)
     }
   }
-  if (config.startupSilenceMs > config.startupTimeoutMs) throw new Error('ssh-session: startupSilenceMs must not exceed startupTimeoutMs')
-  if (config.sidebar && raw.nodeExecutable === undefined) config.nodeExecutable = findConsoleNode() ?? config.nodeExecutable
   return config
 }
 
 /**
  * The fixed guidance the model receives about SSH sessions.
  * @param aliases - configured host aliases.
- * @param sidebar - whether sessions are shown in the side panel.
  * @returns the guidance text.
  */
-function guidance(aliases, sidebar) {
+function guidance(aliases) {
   const hosts = aliases.length === 0 ? 'none yet' : aliases.map((alias) => `"ssh/${alias}"`).join(', ')
-  const opening = sidebar
-    ? 'SSH sessions: terminal_open with type "ssh/<host>" opens a persistent shell on that configured host, switches it to root with su, '
-      + 'and shows the session in the user\'s side panel. The person can watch the session and takes it over by typing in it. '
-    : 'SSH sessions: terminal_open with type "ssh/<host>" opens a persistent shell on that configured host and switches it to root with su. '
-      + 'Nothing from the session is shown to the user unless you report it. '
-  return opening
+  return 'SSH sessions: terminal_open with type "ssh/<host>" opens a persistent shell on that configured host and switches it to root with su. '
+    + 'Nothing from the session is shown to the user unless you report it. '
     + `Configured hosts: ${hosts}. `
     + 'Connection details and passwords come from the host configuration and are never part of the conversation: do not ask for them, '
     + 'and never type a password into a session. '
@@ -154,16 +120,11 @@ async function requestApproval(ctx, agent, reason, signal) {
 export function apply(ctx, raw = {}) {
   const here = dirname(fileURLToPath(import.meta.url))
   const config = resolveConfig(raw, here)
-  config.bridge = join(here, 'lib', 'bridge.mjs')
   config.moduleDirs = [
     join(here, 'node_modules'),
     process.env.DSH_PROFILE_DIR === undefined ? undefined : join(process.env.DSH_PROFILE_DIR, 'node_modules'),
   ].filter((directory) => directory !== undefined)
   const warn = (message) => ctx.logger?.warn?.(`ssh-session: ${message}`)
-  if (config.sidebar && process.platform === 'win32' && config.nodeExecutable === (process.env.DSH_NODE_EXECUTABLE || process.execPath)) {
-    warn('sidebar mode found no node.exe on PATH, so the bridge uses the Host runtime and cannot read keyboard input on Windows;'
-      + ' install Node.js or set nodeExecutable to a console Node executable')
-  }
 
   // The Host process holds every session; they end with the plugin.
   const live = new Set()
@@ -173,12 +134,6 @@ export function apply(ctx, raw = {}) {
   }, 'ssh-session.sessions()')
 
   const services = {
-    open: (agent, request, signal) => {
-      const controller = ctx.get('terminalController')
-      if (controller === undefined) throw new Error('Sidebar SSH sessions need the terminal controller of the Web composition; set sidebar to false')
-      return controller.openForAgent(agent, request, signal)
-    },
-    policy: (session) => ctx.get('sandboxPolicy').resolve({ session }),
     track: (session) => {
       live.add(session)
       session.closed?.then(() => live.delete(session))
@@ -213,7 +168,7 @@ export function apply(ctx, raw = {}) {
     if (listed === current) return
     listed = current
     section?.()
-    section = ctx.systemPrompt.section({ name: 'tool:ssh-session', order: ctx.systemPrompt.getSectionOrder('TOOL_PTY_PANEL'), text: guidance(result.aliases, config.sidebar) })
+    section = ctx.systemPrompt.section({ name: 'tool:ssh-session', order: ctx.systemPrompt.getSectionOrder('TOOL_PTY_PANEL'), text: guidance(result.aliases) })
   }
   sync()
   if (config.hostsRescanMs > 0) {

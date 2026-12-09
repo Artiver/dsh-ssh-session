@@ -143,8 +143,7 @@ const INSTALL_ARGUMENTS = ['--omit=dev', '--no-package-lock', '--no-audit', '--n
 /**
  * The test files of a copy, named one by one. `node --test` takes its arguments as glob patterns,
  * so a bare `test/` matches the directory itself, which Node 24 then runs as if it were a file and
- * cannot load. Only the `*.test.mjs` files are tests: the tests import the fake host, and the
- * smoke test needs the DSH runtime.
+ * cannot load. Only the `*.test.mjs` files are tests; the fake host they import is not.
  * @param target - the copy whose tests run.
  * @returns the test files, as paths relative to the copy.
  */

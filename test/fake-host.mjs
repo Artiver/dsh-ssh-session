@@ -1,7 +1,7 @@
 /**
  * A local SSH host for tests: ssh2's own server with password authentication,
  * a `su - root` that asks for a password, and a small root shell that supports
- * the prompt marker the bridge installs.
+ * the prompt marker the session installs.
  * @module dsh-ssh-session/test/fake-host
  */
 import { generateKeyPairSync } from 'node:crypto'
@@ -127,8 +127,6 @@ function rootShell(stream, log, settings) {
   }
   const run = (command) => {
     log.push(['command', command])
-    if (command === 'stty -echo') return void (state.echo = false)
-    if (command === 'stty echo') return void (state.echo = true)
     if (command.startsWith('export PROMPT_COMMAND=')) {
       if (/;\s*}\s*$/.test(command) && settings.rejectMarkerSetup !== true) return void (state.marker = true)
       state.continuing = true

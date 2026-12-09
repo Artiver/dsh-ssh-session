@@ -6,8 +6,7 @@ Persistent root shells on the hosts you configure, driven by the agent through t
 
 - `terminal_open` with type `ssh/<alias>` opens a session on that host. The session logs in with the configured account and switches to root with `su`.
 - The session keeps its working directory, environment variables and running processes across tool calls.
-- By default no sidebar terminal is opened. Connection details and passwords are read from a local host file; the agent sees the alias only.
-- With `sidebar: true`, each session appears as a terminal in the side panel that you can watch and type into.
+- No local terminal is opened. Connection details and passwords are read from a local host file; the agent sees the alias only.
 
 ## Setup
 
@@ -39,5 +38,4 @@ Persistent root shells on the hosts you configure, driven by the agent through t
 - Every command in a session runs as root on the host without further approval. Set `approval: always` to approve each session before it opens.
 - The DSH Host process makes the SSH connection, outside the session's local sandbox. Whatever the remote shell prints, including its prompt, is visible to the agent.
 - On first contact a host key is trusted and recorded; a changed key is refused.
-- Sidebar mode needs full access on the Windows Desktop build.
 - Do not enable another composition that mounts `@deepseek-ai/dsh-tool-terminal` at the same time; the tool names would collide.

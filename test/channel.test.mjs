@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ChannelSession, holdIncomplete, openChannelSession, printable } from '../lib/channel-session.js'
+import { ChannelSession, holdIncomplete, openChannelSession, printable, tailBytes } from '../lib/channel-session.js'
 import { loadEntry } from '../lib/hosts.js'
 import { ssh2Directory, startFakeHost } from './fake-host.mjs'
 
@@ -244,4 +244,12 @@ test('output helpers remove control sequences and carry a sequence cut by a chun
   assert.deepEqual(holdIncomplete('ok \u001b]300'), { text: 'ok ', carry: '\u001b]300' })
   assert.deepEqual(holdIncomplete('ok \u001b]3008;\u0007'), { text: 'ok \u001b]3008;\u0007', carry: '' })
   assert.deepEqual(holdIncomplete('plain'), { text: 'plain', carry: '' })
+})
+
+test('text bounds keep the newest bytes without splitting a code point', () => {
+  assert.deepEqual(tailBytes('abc', 10), { text: 'abc', truncated: false })
+  const bounded = tailBytes('a€b€c', 6)
+  assert.deepEqual(bounded, { text: 'b€c', truncated: true })
+  assert.equal(Buffer.byteLength(bounded.text, 'utf8'), 5)
+  assert.equal(bounded.text.length, 3)
 })

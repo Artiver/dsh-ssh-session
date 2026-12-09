@@ -16,7 +16,7 @@ dsh-ssh-session（Host 插件）        为每个主机别名注册一个 ssh/<�
 
 - 模型使用随附的六个 `terminal_*` 工具（`terminal_open`、`terminal_send`、`terminal_read`、`terminal_signal`、`terminal_close`、`terminal_list`），没有新增工具 schema。
 - 会话的工作目录、环境变量和运行中的进程在多次工具调用之间保持。
-- 默认不打开侧栏终端，屏幕上不会出现任何内容。远端的输出只通过工具结果交给模型。
+- 不打开本地终端，屏幕上不会出现任何内容。远端的输出只通过工具结果交给模型。
 - 会话开始时，插件在远端 shell 里设置一行不可见的提示符标记（bash、zsh 生效），因此模型发送命令后能及时得到“已回到提示符”（`stdin_read`）。远端 shell 不支持时，按输出静默判断，结果为 `inferred_idle`。
 - 插件不在运行时 import 任何 DSH 包：服务通过 `inject` 取得，工具来自随附的 `@deepseek-ai/dsh-tool-terminal` 插件行。
 
@@ -26,7 +26,6 @@ dsh-ssh-session（Host 插件）        为每个主机别名注册一个 ssh/<�
 
 - DSH `0.2.2-rc.5`。接口按这个版本编写并验证，其他版本尚未验证。
 - 安装包自带运行依赖（`ssh2` 及其依赖包），安装时不需要访问 npm 仓库，也不需要编译器。如果复制的是源码目录而不是安装包，先在该目录运行 `npm install --omit=dev`。
-- 只有启用侧栏模式（见下文）时才需要 PATH 上有 `node`。
 
 ### 步骤
 
@@ -102,8 +101,6 @@ npm run pack
 | `approval` | `never` | `always` 时每个会话打开前先询问用户 |
 | `hostKeyPolicy` | `tofu` | 首次连接记录主机指纹；`strict` 拒绝未知主机。指纹变化总是拒绝 |
 | `knownHostsFile` | `$DSH_HOME/state/dsh-ssh-session/known-hosts.json` | 信任库 |
-| `sidebar` | `false` | `true` 时会话显示为侧栏里的终端，你可以观看和接管。见“已知限制” |
-| `nodeExecutable` | PATH 上的 `node` | 仅侧栏模式使用：运行桥接进程的 Node 可执行文件 |
 | `cols`、`rows` | `160`、`40` | 远端终端的大小 |
 | `connectTimeoutMs`、`suPromptTimeoutMs` | `20000`、`30000` | 连接超时、等待 `su` 密码提示的时限 |
 | `promptTailGraceMs`、`idleSilenceMs`、`markerIdleMs`、`timeoutMs` | `150`、`2000`、`10000`、`30000` | 一次发送的返回时机 |
@@ -129,7 +126,6 @@ npm run pack
 ## 已知限制
 
 - 不要同时启用另一个挂载了 `@deepseek-ai/dsh-tool-terminal` 的组合（例如可选的终端 bundle），否则六个 `terminal_*` 工具会重名。
-- 侧栏模式（`sidebar: true`）在 Windows 桌面版需要会话处于**完全访问**模式（`danger-full-access`）。受限模式下，DSH 通过自带的 Electron 运行时启动沙箱运行器，这个运行时在伪终端里拿不到标准输入，本地终端会立即退出。这是 DSH 该版本的限制，插件会在打开终端之前说明。侧栏模式还需要 PATH 上有 `node`。
 - `terminal_signal` 的 `SIGINT`、`SIGTSTP` 以按键形式发往远端终端；其余信号通过关闭 SSH 通道让远端会话挂断。结果里的进程组编号固定为 `0`，因为远端前台进程组无法从本地获知。
 - 远端 root shell 不是 bash 或 zsh 时没有提示符标记，每次发送要等到输出静默才返回。
 - 会话不跨 DSH 重启保留。
@@ -142,7 +138,6 @@ npm run pack
 | 打开会话时报 `the host key is not trusted` | 主机指纹与首次连接时记录的不一致，或者 `hostKeyPolicy` 是 `strict`。确认主机没有被冒充后，删除 `knownHostsFile` 里对应的条目。 |
 | 打开会话时报 `su rejected the root password` 或 `the host rejected the login account or password` | 检查主机文件里对应别名的密码。插件不会重试。 |
 | 打开会话时报 `the ssh2 module is not installed` | 插件目录里没有 `node_modules`。使用完整的安装包，或在插件目录运行 `npm install --omit=dev`。 |
-| 侧栏模式下报 `a confined agent terminal cannot start in the Windows Desktop build` | 把会话切换为完全访问，或者关闭 `sidebar`，使用默认的进程内会话。 |
 | 插件行没有激活或显示失败 | 确认 DSH 版本是 `0.2.2-rc.5`。不要同时启用官方的可选终端 bundle。 |
 
 ## 测试
@@ -151,8 +146,6 @@ npm run pack
 node --test test/*.test.mjs
 ```
 
-参数要写成文件模式，不要写成目录 `test/`：Node 24 把它当作匹配到目录本身的通配模式，随后把目录当作文件执行并报 `Cannot find module`；Node 20 则会执行目录里的全部 `.mjs` 文件，包括下面需要 DSH 运行时的冒烟测试。
+参数要写成文件模式，不要写成目录 `test/`：Node 24 把它当作匹配到目录本身的通配模式，随后把目录当作文件执行并报 `Cannot find module`；Node 20 则会执行目录里的全部 `.mjs` 文件，包括只供测试导入的模拟主机。
 
-测试用 ssh2 自带的服务端实现了一个本地模拟主机，覆盖登录、`su` 密码应答、密码错误不重试、主机指纹变化拒绝、提示符标记，以及进程内会话的发送、读取、中断和关闭等行为。模拟主机需要在某个 `node_modules` 目录里有 `ssh2`；测试会依次在插件目录、当前 profile 和 DSH 源码仓库中查找，也可以用 `DSH_SSH_TEST_MODULES` 指定。
-
-`test/launcher-smoke.mjs` 验证侧栏模式在 Windows 上的启动路径，需要用 DSH 自身的运行时执行，因为 `node-pty` 来自安装目录。它不包含在 `node --test` 中。
+测试用 ssh2 自带的服务端实现了一个本地模拟主机，覆盖登录、`su` 密码应答、密码错误不重试、主机指纹变化拒绝、提示符标记，以及会话的发送、读取、中断和关闭等行为。模拟主机需要在某个 `node_modules` 目录里有 `ssh2`；测试会依次在插件目录、当前 profile 和 DSH 源码仓库中查找，也可以用 `DSH_SSH_TEST_MODULES` 指定。
