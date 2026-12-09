@@ -24,8 +24,8 @@ dsh-ssh-session（Host 插件）        为每个主机别名注册一个 ssh/<�
 
 ### 准备
 
-- DSH `0.2.2-rc.5`。接口按这个版本编写并验证，其他版本尚未验证。
-- 安装包自带运行依赖（`ssh2` 及其依赖包），安装时不需要访问 npm 仓库，也不需要编译器。如果复制的是源码目录而不是安装包，先在该目录运行 `npm install --omit=dev`。
+- DSH `0.2.2-rc.5`。接口按这个版本编写并验证，其他版本尚未验证。`package.json` 的 `engines.dsh` 把可加载的 DSH 版本限定为 `>=0.2.2-rc.5 <0.3.0-0`，即 `0.2.2-rc.5` 及之后的 0.2.x 版本（含预发布版本）；范围之外的 DSH 会拒绝加载本插件。
+- 安装包自带运行依赖（`ssh2` 及其依赖包），安装时不需要访问 npm 仓库，也不需要编译器。如果复制的是源码目录而不是安装包，先在该目录运行 `npm install --omit=dev`，这一步需要 Node.js 24 或更高版本；版本过低时 npm 会直接报错（仓库的 `.npmrc` 启用了 `engine-strict`）。
 
 ### 步骤
 
@@ -43,7 +43,7 @@ dsh-ssh-session（Host 插件）        为每个主机别名注册一个 ssh/<�
 
 ### 打包
 
-在插件目录运行：
+打包需要 Node.js 24 或更高版本。在插件目录运行：
 
 ```sh
 npm run pack
@@ -138,7 +138,7 @@ npm run pack
 | 打开会话时报 `the host key is not trusted` | 主机指纹与首次连接时记录的不一致，或者 `hostKeyPolicy` 是 `strict`。确认主机没有被冒充后，删除 `knownHostsFile` 里对应的条目。 |
 | 打开会话时报 `su rejected the root password` 或 `the host rejected the login account or password` | 检查主机文件里对应别名的密码。插件不会重试。 |
 | 打开会话时报 `the ssh2 module is not installed` | 插件目录里没有 `node_modules`。使用完整的安装包，或在插件目录运行 `npm install --omit=dev`。 |
-| 插件行没有激活或显示失败 | 确认 DSH 版本是 `0.2.2-rc.5`。不要同时启用官方的可选终端 bundle。 |
+| 插件行没有激活或显示失败 | 确认 DSH 版本在 `engines.dsh` 声明的范围内（`>=0.2.2-rc.5 <0.3.0-0`），范围之外的版本会被 DSH 拒绝加载。不要同时启用官方的可选终端 bundle。 |
 
 ## 测试
 
@@ -146,6 +146,6 @@ npm run pack
 node --test test/*.test.mjs
 ```
 
-参数要写成文件模式，不要写成目录 `test/`：Node 24 把它当作匹配到目录本身的通配模式，随后把目录当作文件执行并报 `Cannot find module`；Node 20 则会执行目录里的全部 `.mjs` 文件，包括只供测试导入的模拟主机。
+测试需要 Node.js 24 或更高版本。参数要写成文件模式，不要写成目录 `test/`：Node 24 把它当作匹配到目录本身的通配模式，随后把目录当作文件执行并报 `Cannot find module`。
 
 测试用 ssh2 自带的服务端实现了一个本地模拟主机，覆盖登录、`su` 密码应答、密码错误不重试、主机指纹变化拒绝、提示符标记，以及会话的发送、读取、中断和关闭等行为。模拟主机需要在某个 `node_modules` 目录里有 `ssh2`；测试会依次在插件目录、当前 profile 和 DSH 源码仓库中查找，也可以用 `DSH_SSH_TEST_MODULES` 指定。

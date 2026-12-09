@@ -138,7 +138,8 @@ function provideDependencies(target, settings) {
   for (const file of filesBelow(present, root)) copy(join(root, file), target, file)
 }
 
-const INSTALL_ARGUMENTS = ['--omit=dev', '--no-package-lock', '--no-audit', '--no-fund', '--ignore-scripts']
+/* The copy has no `.npmrc` of its own, so the engine check the repository's enables is passed explicitly. */
+const INSTALL_ARGUMENTS = ['--omit=dev', '--no-package-lock', '--no-audit', '--no-fund', '--ignore-scripts', '--engine-strict']
 
 /**
  * The test files of a copy, named one by one. `node --test` takes its arguments as glob patterns,
@@ -156,16 +157,7 @@ function testFiles(target) {
 /* A zip writer for the archive: local headers, then the central directory, then its end record. */
 
 /* A zip stores an unsigned 32-bit checksum; zlib.crc32 of some Node versions returns a signed one. */
-const crcOf = zlib.crc32 !== undefined
-  ? (buffer) => zlib.crc32(buffer) >>> 0
-  : (buffer) => {
-    let crc = 0xffffffff
-    for (const byte of buffer) {
-      crc ^= byte
-      for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1))
-    }
-    return (crc ^ 0xffffffff) >>> 0
-  }
+const crcOf = (buffer) => zlib.crc32(buffer) >>> 0
 
 /** @param date - a file's modification time. @returns the MS-DOS time and date fields of a zip entry. */
 function dosDateTime(date) {
