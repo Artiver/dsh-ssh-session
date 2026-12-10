@@ -1,2 +1,3 @@
 ssh-hosts.json
+ssh-hosts.json.*.tmp
 node_modules/

@@ -9,12 +9,17 @@
  *
  * It imports nothing from the DSH installation: services arrive through
  * `inject`, and the six tools are the shipped `dsh-tool-terminal` plugin row.
+ *
+ * Where a Web GUI is served, the Host half also answers the editor that edits
+ * the host file on the plugin's page; that editor is the package's browser half
+ * (`client.js`).
  * @module dsh-ssh-session
  */
 import { homedir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { SshBackend } from './lib/backend.js'
+import { registerHostRoutes } from './lib/host-editor.js'
 import { aliasReader } from './lib/hosts.js'
 
 /** Cordis plugin name. */
@@ -204,4 +209,28 @@ export function apply(ctx, raw = {}) {
     timer.unref?.()
     ctx.effect(() => () => clearInterval(timer), 'ssh-session.rescan()')
   }
+
+  // The host-file editor on the plugin's page in the Web GUI (client.js) reads and writes the file
+  // through these routes. They need the Web connection, which a profile without the Web GUI does not
+  // compose, so they are registered apart from the backends above.
+  ctx.inject(['connection'], (web) => {
+    const saved = () => {
+      try {
+        // A write this process made can keep the file's size and modification time, which is what the
+        // alias reader remembers it by; the next read must see the file as it is now.
+        currentAliases.forget(config.hostsFile)
+        refresh()
+      } catch (error) {
+        warn(`cannot refresh the host list after an edit (${error?.message ?? error})`)
+      }
+    }
+    web.effect(() => {
+      const routes = registerHostRoutes(web.connection, config, saved, (error) => {
+        warn(`the host-file editor failed (${error?.message ?? error})`)
+      })
+      return () => {
+        for (const dispose of routes) dispose()
+      }
+    }, 'ssh-session.hostEditor()')
+  })
 }

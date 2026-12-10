@@ -19,6 +19,7 @@ dsh-ssh-session（Host 插件）        为每个主机别名注册一个 ssh/<�
 - 不打开本地终端，屏幕上不会出现任何内容。远端的输出只通过工具结果交给模型。
 - 会话开始时，插件在远端 shell 里设置一行不可见的提示符标记（bash、zsh 生效），因此模型发送命令后能及时得到“已回到提示符”（`stdin_read`）。远端 shell 不支持时，按输出静默判断，结果为 `inferred_idle`。
 - 插件不在运行时 import 任何 DSH 包：服务通过 `inject` 取得，工具来自随附的 `@deepseek-ai/dsh-tool-terminal` 插件行。
+- 带有 Web 界面时，插件页面上有一个主机编辑器（`client.js`）。它通过 Host 进程的专用路由读写主机文件，模型没有浏览器的凭据，访问不了这些路由。
 
 ## 安装
 
@@ -32,7 +33,7 @@ dsh-ssh-session（Host 插件）        为每个主机别名注册一个 ssh/<�
 1. 把 `dsh-ssh-session-0.1.0.zip` 解压到一个固定位置，例如 `C:\dsh-plugins\`，得到 `C:\dsh-plugins\dsh-ssh-session`。DSH 会一直引用这个目录，不要放在临时文件夹里，也不要在安装后移动。
 2. 在 DSH 的 **插件**（Plugins）页面选择 **添加插件**（Add plugin），选中 `dsh-ssh-session` 目录。
 3. 在插件列表里确认 `dsh-ssh-session` 已启用，它包含的三行 `@deepseek-ai/dsh-terminal`、`@deepseek-ai/dsh-tool-terminal` 和 `dsh-ssh-session` 也都已启用。如果界面提示需要重启，重启 DSH。
-4. 在 `dsh-ssh-session` 目录里，把 `ssh-hosts.example.json` 复制为 `ssh-hosts.json`，填写主机。
+4. 填写主机：在 `dsh-ssh-session` 目录里把 `ssh-hosts.example.json` 复制为 `ssh-hosts.json` 并编辑，或者在 DSH 的插件页面上直接添加主机（见[在界面中编辑主机](#在界面中编辑主机)）。
 5. 新建会话，输入例如：“打开到 nas 的 SSH 会话，看看磁盘占用。”
 
 也可以在 DSH 会话里让智能体用 `plugin_manager` 的 `install_bundle` 安装这个目录。
@@ -51,7 +52,7 @@ npm run pack
 
 脚本会把 `package.json` 的 `files` 列出的文件和 `package.json` 本身复制到临时目录，在副本里安装运行依赖并运行测试，然后写成 zip。压缩包默认写在插件目录的上一级，名为 `dsh-ssh-session-<版本号>.zip`，顶层是 `dsh-ssh-session` 目录。
 
-压缩包里只有插件运行所需的文件（`index.js`、`lib`、`cordis.patch.yml`、`locale`、`icon.svg`、`node_modules`）和给人看的说明（`README.md`、`docs`、`ssh-hosts.example.json`）。`test` 和 `scripts` 目录只在打包时用来运行测试，不会进入压缩包。
+压缩包里只有插件运行所需的文件（`index.js`、`client.js`、`lib`、`cordis.patch.yml`、`locale`、`icon.svg`、`node_modules`）和给人看的说明（`README.md`、`docs`、`ssh-hosts.example.json`）。`test` 和 `scripts` 目录只在打包时用来运行测试，不会进入压缩包。
 
 | 选项 | 说明 |
 | --- | --- |
@@ -63,7 +64,7 @@ npm run pack
 
 ## 主机文件
 
-把 `ssh-hosts.example.json` 复制为 `ssh-hosts.json`（与插件同目录），或者用 `hostsFile` 指向另一个文件，例如工作空间里的文件。插件在启动时和每次请求模型之前检查这个文件，内容有变化才重新读取，新增主机不需要重新加载。
+把 `ssh-hosts.example.json` 复制为 `ssh-hosts.json`（与插件同目录），或者用 `hostsFile` 指向另一个文件，也可以在插件页面上直接添加主机。插件在启动时和每次请求模型之前检查这个文件，内容有变化才重新读取，新增主机不需要重新加载。
 
 ```json
 {
@@ -108,6 +109,21 @@ npm run pack
 
 校验失败的条目会被跳过并写入日志。日志和工具错误里只出现别名和字段名，不出现字段值和文件路径。
 
+### 在界面中编辑主机
+
+在 DSH 的 **插件**（Plugins）页面打开 `dsh-ssh-session`，说明文字和组件列表之间有一块 **SSH 主机**：
+
+- 每台主机一张卡片：别名、主机、端口、登录账号、登录密码，以及跳板机（从其他主机的别名中选择）和 `su` 提示符正则。勾选“登录后用 su 切换到 root”后再填写 root 账号（默认 `root`）和 root 密码。
+- **添加主机** 新增一张卡片，卡片右上角的按钮删除这台主机。密码默认隐藏，旁边的按钮可以显示。
+- **保存** 之前不写入任何内容，离开页面会丢失未保存的修改：关闭或刷新页面前浏览器会提醒，有未保存的修改时 **重新加载** 也会先询问。保存时按插件打开会话的规则检查每一台主机，包括跳板机是否存在、是否互相嵌套；有问题时写在对应的字段下面，文件保持不变。
+- 保存后新主机立即注册，从下一次模型请求起可以使用，不需要重新加载插件。
+- 主机文件还不存在时，面板显示空列表，保存时创建文件。文件里表单没有显示的键（例如 `_comment`，或某个条目自己的其他键）原样保留。
+- 如果编辑期间文件被别的方式修改过（例如手动改过），保存会被拒绝，提示先 **重新加载**，以免覆盖那次修改。
+- 从列表里移除一台主机后，在保存之前可以用 **撤销** 恢复。
+- 文件不是有效的 JSON，或者条目不是对象时，面板改为显示文件原文，可以直接修改后 **保存 JSON**。
+
+面板只回答带着浏览器登录凭据的请求，本机的其他程序和模型使用的工具都访问不了它。编辑时密码会显示在页面里，请留意周围的环境。
+
 ## 配置项
 
 | 字段 | 默认值 | 说明 |
@@ -139,6 +155,7 @@ npm run pack
 - SSH 连接由 DSH 的 Host 进程发起，不经过会话的本地沙箱。会话的沙箱模式只约束本地命令，对远端没有作用。
 - 智能体发送的文本和返回的输出都记录在会话日志里。远端 shell 打印的内容（包括显示主机名的提示符）对智能体可见。
 - 主机文件是明文的。请把它放在模型文件工具读不到的位置，或者至少不要提交到版本库（本目录的 `.gitignore` 已忽略 `ssh-hosts.json`）。
+- 插件页面上的主机编辑器把密码送到浏览器里显示。读取和写入主机文件的路由只接受带 DSH 登录凭据的请求，本机的其他程序和模型使用的工具都没有这种凭据。DSH 的启动链接（带 `token` 的地址）可以换取同样的凭据，所以不要让模型看到它。
 
 ## 已知限制
 
@@ -156,6 +173,8 @@ npm run pack
 | 打开会话时报 `the host key is not trusted` | 主机指纹与首次连接时记录的不一致，或者 `hostKeyPolicy` 是 `strict`。确认主机没有被冒充后，删除 `knownHostsFile` 里对应的条目。 |
 | 打开会话时报 `su rejected the root password` 或 `the host rejected the login account or password` | 检查主机文件里对应别名的密码。插件不会重试。 |
 | 打开会话时报 `the ssh2 module is not installed` | 插件目录里没有 `node_modules`。使用完整的安装包，或在插件目录运行 `npm install --omit=dev`。 |
+| 插件页面上没有 **SSH 主机** | 编辑器来自插件的浏览器部分，只在带有 Web 界面、并且启用了 `dsh-ssh-session` 这个插件行时出现。更新插件后需要重启 DSH 并刷新页面；确认插件目录里有 `client.js`。 |
+| 保存时提示主机文件在编辑期间被修改 | 文件被别的方式改过。选择 **重新加载** 读取最新内容，再修改一次。 |
 | 插件行没有激活或显示失败 | 确认 DSH 版本在 `engines.dsh` 声明的范围内（`>=0.2.2-rc.5 <0.3.0-0`），范围之外的版本会被 DSH 拒绝加载。不要同时启用官方的可选终端 bundle。 |
 
 ## 测试
@@ -166,4 +185,6 @@ node --test test/*.test.mjs
 
 测试需要 Node.js 24 或更高版本。参数要写成文件模式，不要写成目录 `test/`：Node 24 把它当作匹配到目录本身的通配模式，随后把目录当作文件执行并报 `Cannot find module`。
 
-测试用 ssh2 自带的服务端实现了一个本地模拟主机，覆盖登录、`su` 密码应答、密码错误不重试、主机指纹变化拒绝、提示符标记，以及会话的发送、读取、中断和关闭等行为。模拟主机需要在某个 `node_modules` 目录里有 `ssh2`；测试会依次在插件目录、当前 profile 和 DSH 源码仓库中查找，也可以用 `DSH_SSH_TEST_MODULES` 指定。
+测试用 ssh2 自带的服务端实现了一个本地模拟主机，覆盖登录、`su` 密码应答、密码错误不重试、主机指纹变化拒绝、提示符标记，以及会话的发送、读取、中断和关闭等行为。主机编辑器读写文件、检查主机和表单状态的部分另有不需要模拟主机的单元测试。
+
+模拟主机需要在某个 `node_modules` 目录里有 `ssh2`；测试会依次在插件目录、当前 profile 和 DSH 源码仓库中查找，也可以用 `DSH_SSH_TEST_MODULES` 指定。

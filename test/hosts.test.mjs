@@ -147,3 +147,30 @@ test('the alias reader does not remember a file it could not read, so a repair i
   writeLater(file, JSON.stringify({ hosts: { nas: VALID, router: VALID } }))
   assert.deepEqual(read(file).aliases, ['nas', 'router'])
 })
+
+test('the alias reader is told to forget a file a write kept the size and the time of', (t) => {
+  const file = tableWith(t, { nas: VALID })
+  let reads = 0
+  const read = aliasReader((path) => {
+    reads += 1
+    return listAliases(path)
+  })
+  assert.deepEqual(read(file).aliases, ['nas'])
+  // A write with the same length, given the modification time the file already had: the reader cannot tell.
+  const time = new Date(Date.now() + (offset += 60_000))
+  utimesSync(file, time, time)
+  assert.deepEqual(read(file).aliases, ['nas'])
+  writeFileSync(file, JSON.stringify({ hosts: { box: VALID } }))
+  utimesSync(file, time, time)
+  assert.deepEqual(read(file).aliases, ['nas'])
+  read.forget(file)
+  assert.deepEqual(read(file).aliases, ['box'])
+  assert.equal(reads, 3)
+})
+
+test('a byte order mark in front of the JSON is not part of it', (t) => {
+  const file = tableWith(t, { nas: VALID })
+  writeLater(file, `\uFEFF${JSON.stringify({ hosts: { nas: VALID } })}`)
+  assert.deepEqual(listAliases(file).aliases, ['nas'])
+  assert.equal(loadEntry(file, 'nas').entry.host, '10.0.0.5')
+})

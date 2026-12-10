@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "SSH sessions",
-    "description": "Opens persistent root shells on configured SSH hosts and lets the agent drive them with the terminal tools, also in confined sandbox modes. Connection details and passwords stay in a local host file and never enter the conversation.",
+    "description": "Opens persistent root shells on configured SSH hosts and lets the agent drive them with the terminal tools, also in confined sandbox modes. Connection details and passwords stay in a local host file and never enter the conversation. The hosts are edited on the plugin's page.",
     "detail": "docs/DETAIL.md"
   }
 }

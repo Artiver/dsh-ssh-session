@@ -10,8 +10,7 @@
 
 ## 设置
 
-1. 把 `ssh-hosts.example.json` 复制为插件旁的 `ssh-hosts.json`，或者用 `hostsFile` 指定另一个文件。
-2. 为每台主机填写一个条目：
+1. 添加主机。可以直接在本页的 **SSH 主机** 区域里填写并保存：面板会检查每一台主机，主机文件还不存在时自动创建。也可以把 `ssh-hosts.example.json` 复制为插件旁的 `ssh-hosts.json`（或者用 `hostsFile` 指定另一个文件），在文件里为每台主机填写一个条目：
 
 ```json
 {
@@ -28,7 +27,7 @@
 }
 ```
 
-`port` 默认为 22，`rootUsername` 默认为 `root`。可选的 `via` 指定另一台作为跳板的主机别名。`rootUsername` 和 `rootPassword` 都有值时才执行 `su`；以 root 直接登录的主机只需填写 `username` 和 `password`。
+2. 核对每台主机的连接方式。`port` 默认为 22，`rootUsername` 默认为 `root`。可选的 `via` 指定另一台作为跳板的主机别名。`rootUsername` 和 `rootPassword` 都有值时才执行 `su`；以 root 直接登录的主机只需填写 `username` 和 `password`。
 
 3. 新建会话，例如输入：“打开到 nas 的 SSH 会话，看看磁盘占用。”
 
@@ -40,3 +39,4 @@
 - SSH 连接由 DSH 的 Host 进程发起，不经过会话的本地沙箱。远端 shell 打印的内容（包括提示符）对智能体可见。
 - 首次连接时记录并信任主机指纹；指纹变化后会拒绝连接。
 - 不要同时启用另一个挂载了 `@deepseek-ai/dsh-tool-terminal` 的组合，否则工具名会冲突。
+- 在 **SSH 主机** 区域编辑时，密码会显示在页面里；离开页面前请先保存，未保存的修改会丢失。

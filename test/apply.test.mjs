@@ -27,10 +27,13 @@ function writeLater(file, text) {
   utimesSync(file, time, time)
 }
 
-/** A plugin context that records what the plugin registers. */
-function harness(t) {
+/**
+ * A plugin context that records what the plugin registers. A `connection` is
+ * served only when the test passes one, as in a profile with the Web GUI.
+ */
+function harness(t, { connection } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'dsh-ssh-session-apply-'))
-  const state = { backends: [], sections: [], warnings: [], effects: [] }
+  const state = { backends: [], sections: [], warnings: [], effects: [], injections: [] }
   t.after(() => {
     for (const dispose of state.effects.splice(0)) dispose?.()
     rmSync(directory, { recursive: true, force: true })
@@ -41,6 +44,11 @@ function harness(t) {
       const dispose = setup()
       state.effects.push(dispose)
       return dispose
+    },
+    // A requested service runs its callback only where the test serves it.
+    inject: (services, callback) => {
+      state.injections.push(services)
+      if (services.every((service) => ctx[service] !== undefined)) callback(ctx)
     },
     terminals: {
       registerBackend: (backend) => {
@@ -58,6 +66,7 @@ function harness(t) {
         return () => {}
       },
     },
+    ...(connection === undefined ? {} : { connection }),
   }
   return { ctx, hostsFile: join(directory, 'hosts.json'), state }
 }
@@ -143,4 +152,35 @@ test('an invalid entry is logged when it appears and not at every check', (t) =>
   guidanceNow(state)
   guidanceNow(state)
   assert.equal(state.warnings.length, 1)
+})
+
+test('the host-file editor is served where the Web connection is, and what it writes is registered at once', async (t) => {
+  // Without the Web GUI the plugin asks for the connection and stays a backend only.
+  const plain = harness(t)
+  apply(plain.ctx, { hostsFile: plain.hostsFile })
+  assert.deepEqual(plain.state.injections, [['connection']])
+
+  // The Web connection keeps one route per path, and refuses a second one on the same path.
+  const routes = new Map()
+  const connection = { fetch: { register: (route) => {
+    if (routes.has(route.path)) throw new Error(`exact Fetch route "${route.path}" is already registered`)
+    routes.set(route.path, route)
+    return () => routes.delete(route.path)
+  } } }
+  const web = harness(t, { connection })
+  apply(web.ctx, { hostsFile: web.hostsFile })
+  assert.deepEqual([...routes.keys()].sort(), ['/api/ssh-session.hosts', '/api/ssh-session.hosts.text'])
+
+  const saved = await routes.get('/api/ssh-session.hosts').fetch(new Request('http://127.0.0.1/api/ssh-session.hosts', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ revision: null, entries: [{ alias: 'nas', entry: ENTRY }] }),
+  }))
+  assert.equal(saved.status, 200)
+  // The new host is registered by the save itself; no model step is needed for it.
+  assert.deepEqual(types(web.state), ['ssh/nas'])
+  assert.match(guidanceNow(web.state), /Configured hosts: "ssh\/nas"\./)
+
+  // The routes leave with the plugin.
+  for (const dispose of web.state.effects.splice(0)) dispose?.()
+  assert.equal(routes.size, 0)
 })
