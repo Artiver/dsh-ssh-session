@@ -19,7 +19,7 @@ const plugin = registrations[0].factory((name) => {
   assert.equal(name, 'react')
   return {}
 })
-const { draftOf, entryOf, payloadOf, fingerprintOf, keyProblems, localProblemsOf, jumpOptions, messageOf, noticeOf, reduce, viewOf, INITIAL, call } = plugin.hostsEditor
+const { draftOf, entryOf, payloadOf, fingerprintOf, keyProblems, localProblemsOf, jumpOptions, copyName, messageOf, noticeOf, reduce, viewOf, INITIAL, call } = plugin.hostsEditor
 
 const ENTRY = { host: '10.0.0.5', port: 2222, username: 'ubuntu', password: 'login-secret', rootPassword: 'root-secret' }
 const VALID = { host: '10.0.0.5', username: 'root', password: 'login-secret' }
@@ -106,7 +106,7 @@ test('every rule the Host reports and every field it names has a sentence in bot
 
 test('every message the panel can show is a sentence of both languages', async () => {
   const messages = [
-    messageOf(noticeOf('saved')), messageOf(noticeOf('invalid', { count: 2 })), messageOf(noticeOf('changed')),
+    messageOf(noticeOf('saved')), messageOf(noticeOf('copied', { name: 'nas-2' })), messageOf(noticeOf('invalid', { count: 2 })), messageOf(noticeOf('changed')),
     messageOf(noticeOf('writeFailed', { detail: 'EPERM' })), messageOf(noticeOf('network')), messageOf(noticeOf('http', { status: 401 })),
     messageOf(noticeOf('saveNotJson')), messageOf(noticeOf('saveNoHosts')), messageOf(noticeOf('confirmReload')), messageOf(noticeOf('unreadable')),
     messageOf(noticeOf('removed', { name: 'nas' })), messageOf(noticeOf('removed', { name: '' })),
@@ -114,7 +114,7 @@ test('every message the panel can show is a sentence of both languages', async (
   ]
   const keys = messages.map((message) => message.key)
   assert.deepEqual([...new Set(keys)].sort(), [
-    'changed', 'confirmReload', 'http', 'invalid', 'loadFailed', 'network', 'removed', 'removedUntitled', 'saveNoHosts', 'saveNotJson', 'saved', 'unreadable', 'writeFailed',
+    'changed', 'confirmReload', 'copied', 'http', 'invalid', 'loadFailed', 'network', 'removed', 'removedUntitled', 'saveNoHosts', 'saveNotJson', 'saved', 'unreadable', 'writeFailed',
   ])
   assert.deepEqual(messageOf(noticeOf('invalid', { count: 2 })), { key: 'invalid', params: { n: 2 } })
   assert.deepEqual(messageOf({ code: 'read-failed', detail: 'EACCES' }), { key: 'loadFailed', params: { code: 'EACCES' } })
@@ -238,7 +238,7 @@ test('what the panel shows follows from the state in every state it can be in', 
     if (view.count) assert.equal(typeof say(view.count), 'string')
   }
   assert.deepEqual(viewOf(states.reading), {
-    status: 'loading', raw: false, busy: false, dirty: false, canAdd: false, canReload: false, canSave: false, canSaveText: false,
+    status: 'loading', raw: false, busy: false, dirty: false, canAdd: false, canCopy: false, canReload: false, canSave: false, canSaveText: false,
     file: null, reason: null, loading: { key: 'loading', params: {} }, failure: null, notice: null, undo: false, undoMessage: null, count: null, dirtyMessage: null, jump: {},
   })
   // Reading again after a failure is possible only once something was shown.
@@ -336,6 +336,61 @@ test('a removed host can be put back until the file is saved', () => {
   assert.equal(reduce(loaded, { type: 'remove', key: 'host-0' }).notice.name, 'nas')
   const nameless = reduce(loaded, { type: 'edit', key: 'host-0', field: 'alias', value: ' ' })
   assert.equal(messageOf(reduce(nameless, { type: 'remove', key: 'host-0' }).notice).key, 'removedUntitled')
+})
+
+test('a host is copied with every setting of its host and a name that no other host has', () => {
+  const now = new Date(2026, 11, 10, 11, 33, 22).getTime()
+  assert.equal(copyName('nas', now), 'nas-20261210-113322')
+  // Without a name to go by the copy is called a host; a name that exists already gets a number.
+  assert.equal(copyName('  ', now), 'host-20261210-113322')
+  assert.equal(copyName('nas-', now), 'nas-20261210-113322')
+  assert.equal(copyName('nas', now, ['nas-20261210-113322']), 'nas-20261210-113322-2')
+  assert.equal(copyName('nas', now, ['nas-20261210-113322', 'nas-20261210-113322-2']), 'nas-20261210-113322-3')
+  // A long name is cut to what a host entry may have, with the time kept and the base giving way; a copy
+  // without a time is named after the moment.
+  const long = 'n'.repeat(64)
+  assert.equal(copyName(long, now), `${'n'.repeat(48)}-20261210-113322`)
+  // The second copy of a long name is told apart without cutting the time, and without taking long.
+  const first = copyName(long, now)
+  assert.equal(copyName(long, now, [first, long]), `${'n'.repeat(46)}-20261210-113322-2`)
+  assert.match(copyName('nas'), /^nas-\d{8}-\d{6}$/)
+  // A copy of a copy takes the new time in the place of the old one; a name that merely ends in digits is kept.
+  assert.equal(copyName('nas-20261210-113322', now + 39_000), 'nas-20261210-113401')
+  assert.equal(copyName('nas-20260101', now), 'nas-20260101-20261210-113322')
+
+  const loaded = showing([{ alias: 'nas', entry: ENTRY }, { alias: 'vps', entry: VALID }])
+  const copied = reduce(loaded, { type: 'copy', key: 'host-0', now })
+  // The copy follows its host, with the settings of that host.
+  assert.deepEqual(copied.drafts.map((host) => host.alias), ['nas', 'nas-20261210-113322', 'vps'])
+  const settingsOf = ({ key, alias, ...settings }) => settings
+  assert.equal(copied.drafts[1].key, 'new-0')
+  assert.deepEqual(settingsOf(copied.drafts[1]), settingsOf(copied.drafts[0]))
+  assert.deepEqual(entryOf(copied.drafts[1]), ENTRY)
+  assert.equal(viewOf(copied).dirty, true)
+  assert.equal(viewOf(copied).canSave, true)
+  // The copy is the host whose name is edited next, and the message says what it was called.
+  assert.equal(copied.focusKey, 'new-0')
+  assert.deepEqual(copied.notice, { code: 'copied', level: 'status', auto: true, clearOn: 'edit', name: 'nas-20261210-113322' })
+  assert.deepEqual(viewOf(copied).notice.message, { key: 'copied', params: { name: 'nas-20261210-113322' } })
+  // A copy of the copy, made in the same second, does not take the name of the first.
+  const again = reduce(copied, { type: 'copy', key: 'new-0', now })
+  assert.deepEqual(again.drafts.map((host) => host.alias), ['nas', 'nas-20261210-113322', 'nas-20261210-113322-2', 'vps'])
+  assert.equal(again.focusKey, 'new-1')
+  // A host that is not in the form is not copied.
+  assert.equal(reduce(loaded, { type: 'copy', key: 'none', now }), loaded)
+  // Copying ends the way back to a removed host, as adding does.
+  const afterCopy = reduce(reduce(loaded, { type: 'remove', key: 'host-1' }), { type: 'copy', key: 'host-0', now })
+  assert.equal(afterCopy.removed, null)
+  assert.equal(afterCopy.notice.code, 'copied')
+  assert.equal(viewOf(afterCopy).undo, false)
+  assert.equal(viewOf(loaded).canCopy, true)
+  assert.equal(viewOf(reduce(loaded, { type: 'busy', busy: true })).canCopy, false)
+  // A host with the longest name there is can be copied twice. Each copy follows its host, so the second
+  // comes between the host and the first, and both keep their time stamps.
+  const once = reduce(showing([{ alias: 'n'.repeat(64), entry: VALID }]), { type: 'copy', key: 'host-0', now })
+  assert.deepEqual(reduce(once, { type: 'copy', key: 'host-0', now }).drafts.map((host) => host.alias), [
+    'n'.repeat(64), `${'n'.repeat(46)}-20261210-113322-2`, `${'n'.repeat(48)}-20261210-113322`,
+  ])
 })
 
 test('the form goes through reading, showing, saving and failing without keeping what it should not', () => {

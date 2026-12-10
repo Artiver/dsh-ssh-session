@@ -48,6 +48,10 @@ window.__ModuleLoader__.load({
       remove: '删除主机 {name}',
       removeUntitled: '删除这台主机',
       removeShort: '删除',
+      copy: '复制',
+      copyHost: '复制主机 {name}，新主机的别名带上时间戳',
+      copyHostUntitled: '复制这台主机，新主机的别名带上时间戳',
+      copied: '已复制为 {name}，保存后才会写入文件。',
       removed: '已从列表移除主机 {name}，保存后才会改动文件。',
       removedUntitled: '已从列表移除这台主机，保存后才会改动文件。',
       undo: '撤销',
@@ -120,6 +124,10 @@ window.__ModuleLoader__.load({
       remove: 'Remove host {name}',
       removeUntitled: 'Remove this host',
       removeShort: 'Remove',
+      copy: 'Copy',
+      copyHost: 'Copy host {name}; the copy gets a time stamp in its alias',
+      copyHostUntitled: 'Copy this host; the copy gets a time stamp in its alias',
+      copied: 'Copied as {name}. It is written to the file when you save.',
       removed: 'Removed host {name} from the list. The file changes only when you save.',
       removedUntitled: 'Removed this host from the list. The file changes only when you save.',
       undo: 'Undo',
@@ -148,8 +156,8 @@ window.__ModuleLoader__.load({
       viaNone: 'No jump host',
       show: 'Show',
       hide: 'Hide',
-      showField: 'Show {field}',
-      hideField: 'Hide {field}',
+      showField: '{field}: show',
+      hideField: '{field}: hide',
       aliasPlaceholder: 'The model names the host with it, e.g. nas',
       portPlaceholder: '22',
       rootUsernamePlaceholder: 'root',
@@ -193,29 +201,38 @@ window.__ModuleLoader__.load({
 .dsh-ssh-notice [data-tone='ok']{color:var(--dsw-alias-state-success-primary)}
 .dsh-ssh-notice[data-level='alert']{color:var(--dsw-alias-state-error-primary)}
 .dsh-ssh-noticeRow{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-.dsh-ssh-list{display:flex;flex-direction:column;gap:12px;margin:0;padding:0;list-style:none}
-.dsh-ssh-host{padding:12px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,6px)}
-.dsh-ssh-hostBody{display:flex;flex-direction:column;gap:12px}
-.dsh-ssh-hostHead{display:flex;align-items:flex-start;gap:12px}
-.dsh-ssh-hostHead>.dsh-ssh-button{flex:none;margin-top:20px}
-.dsh-ssh-alias{flex:1 1 240px;min-width:0}
-.dsh-ssh-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px 12px}
-.dsh-ssh-field{display:flex;flex-direction:column;gap:4px;min-width:0}
+.dsh-ssh-list{display:flex;flex-direction:column;gap:14px;margin:0;padding:0;list-style:none}
+.dsh-ssh-host{padding:16px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg,8px)}
+.dsh-ssh-hostBody{display:flex;flex-direction:column;gap:14px;container-type:inline-size}
+.dsh-ssh-hostHead{display:flex;align-items:flex-start;gap:8px;padding-bottom:14px;border-bottom:0.5px solid var(--dsw-alias-border-l1,var(--dsw-alias-border-l2))}
+.dsh-ssh-alias{flex:1 1 auto;min-width:0}
+.dsh-ssh-hostActions{display:flex;flex:none;gap:4px;margin-top:24px}
+.dsh-ssh-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.dsh-ssh-field{display:flex;flex-direction:column;gap:6px;min-width:0}
 .dsh-ssh-label{font-size:12px;line-height:16px;color:var(--dsw-alias-label-secondary)}
-.dsh-ssh-inputRow{display:flex;align-items:center;gap:6px;min-width:0}
-.dsh-ssh-input{box-sizing:border-box;flex:1 1 auto;min-width:0;height:32px;padding:0 10px;border:0.5px solid var(--dsw-alias-border-l4,var(--dsw-alias-border-l2));border-radius:var(--dsw-radius-md,6px);font:inherit;font-size:14px;line-height:22px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary)}
+.dsh-ssh-required{margin-left:3px}
+.dsh-ssh-input{box-sizing:border-box;flex:1 1 auto;min-width:0;height:32px;padding:0 10px;border:0.5px solid var(--dsw-alias-border-l4,var(--dsw-alias-border-l2));border-radius:var(--dsw-radius-md,6px);font:inherit;font-size:14px;line-height:22px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);transition:border-color .12s ease}
+.dsh-ssh-input[data-narrow='true']{max-width:120px}
 .dsh-ssh-input:focus{outline:none;border-color:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary))}
 .dsh-ssh-input:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary));outline-offset:1px}
 .dsh-ssh-input::placeholder{color:var(--dsw-alias-label-dimmed,var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary)))}
 .dsh-ssh-input[data-invalid='true']{border-color:var(--dsw-alias-state-error-primary)}
 .dsh-ssh-input:disabled{opacity:.6;cursor:default}
-select.dsh-ssh-input{cursor:pointer}
+.dsh-ssh-secret{position:relative}
+.dsh-ssh-secret>.dsh-ssh-input{display:block;width:100%;padding-right:50px}
+.dsh-ssh-reveal{position:absolute;inset:1px 1px 1px auto;width:46px;padding:0;border:0;border-radius:var(--dsw-radius-md,6px);background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1;cursor:pointer}
+.dsh-ssh-reveal:disabled{opacity:.6;cursor:default}
+.dsh-ssh-reveal:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}
+.dsh-ssh-select{position:relative}
+.dsh-ssh-select>.dsh-ssh-input{display:block;width:100%;appearance:none;padding-right:30px;cursor:pointer}
+.dsh-ssh-select::after{content:"";position:absolute;right:12px;top:50%;width:6px;height:6px;border-right:1.5px solid var(--dsw-alias-label-secondary);border-bottom:1.5px solid var(--dsw-alias-label-secondary);transform:translateY(-70%) rotate(45deg);pointer-events:none}
 .dsh-ssh-raw{box-sizing:border-box;width:100%;min-height:240px;padding:10px;border:0.5px solid var(--dsw-alias-border-l4,var(--dsw-alias-border-l2));border-radius:var(--dsw-radius-md,6px);font:inherit;font-family:var(--dsw-font-mono,ui-monospace,Consolas,monospace);font-size:12.5px;line-height:18px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);resize:vertical}
 .dsh-ssh-raw:focus{outline:none;border-color:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary))}
 .dsh-ssh-raw:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary));outline-offset:1px}
-.dsh-ssh-check{display:flex;align-items:center;gap:8px;font-size:13px;line-height:20px;cursor:pointer}
+.dsh-ssh-check{display:flex;flex:1 1 auto;align-items:center;gap:8px;width:fit-content;font-size:13px;line-height:20px;cursor:pointer}
 .dsh-ssh-check input{flex:none;width:16px;height:16px;margin:0;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}
 .dsh-ssh-check input:disabled{cursor:default}
+@container (max-width:479px){.dsh-ssh-grid{grid-template-columns:minmax(0,1fr)}.dsh-ssh-hostHead{flex-wrap:wrap}.dsh-ssh-hostActions{margin-top:0;margin-left:auto}}
 .dsh-ssh-button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;height:28px;padding:0 10px;border:0.5px solid var(--dsw-alias-border-l3,var(--dsw-alias-border-l2));border-radius:var(--dsw-radius-md,6px);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:20px;cursor:pointer;white-space:nowrap}
 .dsh-ssh-button:disabled{opacity:.6;cursor:default}
 .dsh-ssh-button:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
@@ -350,6 +367,32 @@ select.dsh-ssh-input{cursor:pointer}
     }
 
     /**
+     * The alias of a copy of a host: the host's own alias and the time of the
+     * copy, so that two hosts never share a name. A copy of a copy takes the
+     * new time in the place of the old one. A name that exists already, because
+     * two copies were made in the same second, gets a number instead.
+     * @param alias - the alias of the host that is copied.
+     * @param now - the time of the copy, in milliseconds since the epoch.
+     * @param taken - the aliases the form holds already.
+     * @returns an alias a host entry may have.
+     */
+    function copyName(alias, now, taken = []) {
+      const time = new Date(Number.isFinite(now) ? now : Date.now())
+      const pad = (value) => String(value).padStart(2, '0')
+      const stamp = `${time.getFullYear()}${pad(time.getMonth() + 1)}${pad(time.getDate())}-${pad(time.getHours())}${pad(time.getMinutes())}${pad(time.getSeconds())}`
+      // The time a copy's own alias ends with is not repeated when that copy is copied again.
+      const base = alias.trim().replace(/-+$/, '').replace(/-\d{8}-\d{6}$/, '') || 'host'
+      const used = new Set(taken)
+      // The time stamp is what keeps the names apart, so in a long name the base is what gives way.
+      const room = 64 - stamp.length - 1
+      let name = `${base.slice(0, room)}-${stamp}`
+      for (let count = 2; used.has(name) && count < 1000; count += 1) {
+        name = `${base.slice(0, room - String(count).length - 1)}-${stamp}-${count}`
+      }
+      return name
+    }
+
+    /**
      * The sentence of a message: the key of its text and what fills its placeholders.
      * @param message - a notice of the form, or a failure to read the file.
      * @returns the key and its parameters.
@@ -357,6 +400,7 @@ select.dsh-ssh-input{cursor:pointer}
     function messageOf(message) {
       switch (message.code) {
         case 'saved': return { key: 'saved', params: {} }
+        case 'copied': return { key: 'copied', params: { name: message.name ?? '' } }
         case 'changed': return { key: 'changed', params: {} }
         case 'invalid': return { key: 'invalid', params: { n: message.count } }
         case 'removed': return { key: message.name === '' ? 'removedUntitled' : 'removed', params: { name: message.name } }
@@ -374,6 +418,7 @@ select.dsh-ssh-input{cursor:pointer}
     /** How a notice behaves: where it is announced, whether it withdraws by itself, and what clears it. */
     const NOTICES = {
       saved: { level: 'status', auto: true, clearOn: 'edit' },
+      copied: { level: 'status', auto: true, clearOn: 'edit' },
       invalid: { level: 'alert', auto: true, clearOn: 'edit' },
       confirmReload: { level: 'alert', clearOn: 'edit' },
       changed: { level: 'alert', clearOn: 'action' },
@@ -507,6 +552,23 @@ select.dsh-ssh-input{cursor:pointer}
           const blank = { ...blankDraft(), key: `new-${state.fresh}`, alias: '' }
           return { ...state, fresh: state.fresh + 1, drafts: [...state.drafts, blank], notice: noticeAfter(state.notice, 'action'), removed: null, focusKey: blank.key }
         }
+        case 'copy': {
+          const index = state.drafts.findIndex((draft) => draft.key === action.key)
+          if (index < 0) return state
+          // The copy follows the host it was made from, with every setting of that host and a name of its own.
+          const key = `new-${state.fresh}`
+          const copy = { ...state.drafts[index], key, alias: copyName(state.drafts[index].alias, action.now, state.drafts.map((draft) => draft.alias)) }
+          const drafts = [...state.drafts]
+          drafts.splice(index + 1, 0, copy)
+          return {
+            ...state,
+            fresh: state.fresh + 1,
+            drafts,
+            notice: noticeAfter(state.notice, 'action') ?? noticeOf('copied', { name: copy.alias }),
+            removed: null,
+            focusKey: key,
+          }
+        }
         case 'show': return { ...state, shown: { ...state.shown, [action.id]: !state.shown[action.id] } }
         // Typing is a change in the form, in the raw editor as much as in a field.
         case 'text': return { ...state, rawText: action.text, notice: noticeAfter(state.notice, 'edit') }
@@ -542,6 +604,7 @@ select.dsh-ssh-input{cursor:pointer}
         busy,
         dirty,
         canAdd: ready && !raw && !busy,
+        canCopy: ready && !raw && !busy,
         canReload: ready && !busy,
         canSave: ready && !raw && dirty && !busy && localProblemsOf(drafts).length === 0,
         canSaveText: ready && raw && dirty && !busy && typeof snapshot.text === 'string',
@@ -595,23 +658,22 @@ select.dsh-ssh-input{cursor:pointer}
     const idOf = (key, field) => `dsh-ssh-${key}-${field}`
 
     /** A text button; `variant` is `primary`, `danger`, or omitted for a bordered one. */
-    function Button({ id, variant, onClick, disabled, pressed, label, children }) {
+    function Button({ id, variant, onClick, disabled, label, children }) {
       return h('button', {
         id,
         type: 'button',
         className: 'dsh-ssh-button',
         'data-variant': variant,
         disabled: disabled === true,
-        'aria-pressed': pressed,
         'aria-label': label,
         onClick,
       }, children)
     }
 
-    /** A labelled field with the problem found in it, if any. */
-    function Field({ id, label, problemId, problem, children }) {
+    /** A labelled field with the problem found in it, if any. A field the file needs is marked with a star. */
+    function Field({ id, label, required = false, problemId, problem, children }) {
       return h('div', { className: 'dsh-ssh-field' },
-        h('label', { className: 'dsh-ssh-label', htmlFor: id }, label),
+        h('label', { className: 'dsh-ssh-label', htmlFor: id }, label, required ? h('span', { className: 'dsh-ssh-required', 'aria-hidden': 'true' }, '*') : null),
         children,
         problem ? h('p', { className: 'dsh-ssh-problem', id: problemId }, problem) : null)
     }
@@ -693,36 +755,46 @@ select.dsh-ssh-input{cursor:pointer}
       const local = localProblemsOf(drafts)
       const problemIn = (key, field) => [...problems, ...local].find((problem) => problem.key === key && problem.field === field) ?? null
 
-      /** One text or secret field of a host. @param draft - the host. @param field - the field's name. @param options - a placeholder, the input mode, and whether the value is a secret. */
-      const input = (draft, field, { secret = false, placeholder = '', inputMode } = {}) => {
+      /**
+       * One text or secret field of a host.
+       * @param draft - the host.
+       * @param field - the field's name.
+       * @param options - a placeholder, the input mode, and whether the value is a secret, the file needs
+       *   the field, or the value is a short number.
+       */
+      const input = (draft, field, { secret = false, required = false, narrow = false, placeholder = '', inputMode } = {}) => {
         const id = idOf(draft.key, field)
         const problem = problemIn(draft.key, field)
         const revealed = shown[id] === true
         const label = t(`field.${field}`)
-        return h(Field, { id, label, problemId: `${id}-problem`, problem: problem ? textOfProblem(t, problem) : null },
-          h('div', { className: 'dsh-ssh-inputRow' },
-            h('input', {
-              id,
-              className: 'dsh-ssh-input',
-              type: secret && !revealed ? 'password' : 'text',
-              value: draft[field],
-              placeholder,
-              inputMode,
-              autoComplete: secret ? 'new-password' : 'off',
-              spellCheck: false,
-              autoFocus: field === 'alias' && draft.key === focusKey,
-              'data-invalid': problem ? 'true' : undefined,
-              'aria-invalid': problem ? 'true' : undefined,
-              'aria-describedby': problem ? `${id}-problem` : undefined,
-              disabled: busy,
-              onChange: (event) => update({ type: 'edit', key: draft.key, field, value: event.target.value }),
-            }),
-            secret ? h(Button, {
-              pressed: revealed,
-              label: revealed ? t('hideField', { field: label }) : t('showField', { field: label }),
-              disabled: busy,
-              onClick: () => update({ type: 'show', id }),
-            }, revealed ? t('hide') : t('show')) : null))
+        const control = h('input', {
+          id,
+          className: 'dsh-ssh-input',
+          type: secret && !revealed ? 'password' : 'text',
+          value: draft[field],
+          placeholder,
+          inputMode,
+          autoComplete: secret ? 'new-password' : 'off',
+          spellCheck: false,
+          autoFocus: field === 'alias' && draft.key === focusKey,
+          'data-invalid': problem ? 'true' : undefined,
+          'data-narrow': narrow ? 'true' : undefined,
+          'aria-invalid': problem ? 'true' : undefined,
+          'aria-required': required ? 'true' : undefined,
+          'aria-describedby': problem ? `${id}-problem` : undefined,
+          disabled: busy,
+          onChange: (event) => update({ type: 'edit', key: draft.key, field, value: event.target.value }),
+        })
+        return h(Field, { id, label, required, problemId: `${id}-problem`, problem: problem ? textOfProblem(t, problem) : null },
+          // The way to see a secret sits inside its field, so that the field lines up with the others.
+          secret ? h('div', { className: 'dsh-ssh-secret' }, control, h('button', {
+            type: 'button',
+            className: 'dsh-ssh-reveal',
+            'aria-pressed': revealed,
+            'aria-label': revealed ? t('hideField', { field: label }) : t('showField', { field: label }),
+            disabled: busy,
+            onClick: () => update({ type: 'show', id }),
+          }, revealed ? t('hide') : t('show'))) : control)
       }
 
       /** One host of the list. */
@@ -731,25 +803,35 @@ select.dsh-ssh-input{cursor:pointer}
         const viaProblem = problemIn(draft.key, 'via')
         const aliasId = idOf(draft.key, 'alias')
         const options = view.jump[draft.key] ?? []
+        const name = draft.alias.trim()
         const entryProblem = problems.find((problem) => problem.key === draft.key && problem.field === 'entry') ?? null
         // A problem in a root field is shown beside the su box while su is off and the field is not drawn.
         const hiddenRoot = draft.su ? [] : problems.filter((problem) => problem.key === draft.key && (problem.field === 'rootPassword' || problem.field === 'rootUsername'))
         return h('li', { key: draft.key, className: 'dsh-ssh-host' },
           h('div', { className: 'dsh-ssh-hostBody', role: 'group', 'aria-labelledby': aliasId },
             h('div', { className: 'dsh-ssh-hostHead' },
-              h('div', { className: 'dsh-ssh-alias' }, input(draft, 'alias', { placeholder: t('aliasPlaceholder') })),
-              h(Button, {
-                variant: 'danger',
-                disabled: busy,
-                label: draft.alias.trim() !== '' ? t('remove', { name: draft.alias.trim() }) : t('removeUntitled'),
-                onClick: () => update({ type: 'remove', key: draft.key }),
-              }, t('removeShort'))),
+              h('div', { className: 'dsh-ssh-alias' }, input(draft, 'alias', { required: true, placeholder: t('aliasPlaceholder') })),
+              h('div', { className: 'dsh-ssh-hostActions' },
+                h(Button, {
+                  disabled: !view.canCopy,
+                  label: name !== '' ? t('copyHost', { name }) : t('copyHostUntitled'),
+                  onClick: () => update({ type: 'copy', key: draft.key, now: Date.now() }),
+                }, t('copy')),
+                h(Button, {
+                  variant: 'danger',
+                  disabled: busy,
+                  label: name !== '' ? t('remove', { name }) : t('removeUntitled'),
+                  onClick: () => update({ type: 'remove', key: draft.key }),
+                }, t('removeShort')))),
             entryProblem ? h('p', { className: 'dsh-ssh-problem' }, textOfProblem(t, entryProblem)) : null,
+            // Where the host is: its address takes the room, its port is a short number.
             h('div', { className: 'dsh-ssh-grid' },
-              input(draft, 'host'),
-              input(draft, 'port', { placeholder: t('portPlaceholder'), inputMode: 'numeric' }),
-              input(draft, 'username'),
-              input(draft, 'password', { secret: true })),
+              input(draft, 'host', { required: true }),
+              input(draft, 'port', { narrow: true, placeholder: t('portPlaceholder'), inputMode: 'numeric' })),
+            // The account the session is opened with.
+            h('div', { className: 'dsh-ssh-grid' },
+              input(draft, 'username', { required: true }),
+              input(draft, 'password', { required: true, secret: true })),
             h('label', { className: 'dsh-ssh-check' },
               h('input', {
                 type: 'checkbox',
@@ -762,10 +844,11 @@ select.dsh-ssh-input{cursor:pointer}
             ...hiddenRoot.map((problem) => h('p', { key: problem.field, id: `dsh-ssh-${draft.key}-${problem.field}-problem`, className: 'dsh-ssh-problem' }, textOfProblem(t, problem))),
             draft.su ? h('div', { className: 'dsh-ssh-grid' },
               input(draft, 'rootUsername', { placeholder: t('rootUsernamePlaceholder') }),
-              input(draft, 'rootPassword', { secret: true })) : null,
+              input(draft, 'rootPassword', { required: true, secret: true })) : null,
+            // How the connection reaches the host, and how the su prompt is told apart.
             h('div', { className: 'dsh-ssh-grid' },
               h(Field, { id: viaId, label: t('field.via'), problemId: `${viaId}-problem`, problem: viaProblem ? textOfProblem(t, viaProblem) : null },
-                h('div', { className: 'dsh-ssh-inputRow' },
+                h('div', { className: 'dsh-ssh-select' },
                   h('select', {
                     id: viaId,
                     className: 'dsh-ssh-input',
@@ -778,8 +861,8 @@ select.dsh-ssh-input{cursor:pointer}
                   }, [
                     h('option', { key: ' ', value: '' }, t('viaNone')),
                     ...options.map((alias) => h('option', { key: alias, value: alias }, alias)),
-                  ])),
-              input(draft, 'suPromptPattern', { placeholder: t('suPromptPatternPlaceholder') })))))
+                  ]))),
+              input(draft, 'suPromptPattern', { placeholder: t('suPromptPatternPlaceholder') }))))
       }
 
       let body = null
@@ -849,7 +932,7 @@ select.dsh-ssh-input{cursor:pointer}
 
     return {
       /** The form's arithmetic, separate from React so it can be checked without a browser. */
-      hostsEditor: { draftOf, entryOf, payloadOf, fingerprintOf, keyProblems, localProblemsOf, jumpOptions, messageOf, noticeOf, reduce, viewOf, INITIAL, call },
+      hostsEditor: { draftOf, entryOf, payloadOf, fingerprintOf, keyProblems, localProblemsOf, jumpOptions, copyName, messageOf, noticeOf, reduce, viewOf, INITIAL, call },
       inject: ['slots', 'locale'],
       /**
        * Register the dictionary and the editor on the plugin's page.
