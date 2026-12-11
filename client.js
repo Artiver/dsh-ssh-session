@@ -7,9 +7,10 @@
  * under the same id — the entry point the Plugins and Automation tasks rows use.
  * The editor reads and writes the host file through the routes the Host half
  * registers (`lib/host-editor.js`). It also downloads the example host file as a
- * template, and reads the hosts of a JSON file the person chooses. The rules of
- * a host entry are checked there, because sessions are opened under the same
- * rules; this file keeps the form and words the problems it is answered.
+ * template, reads the hosts of a JSON file the person chooses, and exports the
+ * hosts it shows as a host file. The rules of a host entry are checked there,
+ * because sessions are opened under the same rules; this file keeps the form and
+ * words the problems it is answered.
  *
  * The bundle is a plain script: no build step and no JSX. React comes from the
  * browser's module table, and nothing is imported from the DSH installation.
@@ -38,6 +39,8 @@ window.__ModuleLoader__.load({
     const CALL_TIMEOUT_MS = 30_000
     /** The most one imported file may carry: what the Host accepts for a table, so it could be saved. */
     const MAX_IMPORT_BYTES = 1_048_576
+    /** The name the browser offers an exported host file under; it is the name the Host reads. */
+    const EXPORT_FILENAME = 'ssh-hosts.json'
     /** Keys of a host entry the form edits. Any other key of an entry is written back as the file holds it. */
     const EDITED = ['host', 'port', 'username', 'password', 'rootUsername', 'rootPassword', 'via', 'suPromptPattern']
     /** Why a file is shown as text instead of as a form. */
@@ -85,6 +88,10 @@ window.__ModuleLoader__.load({
       importEmpty: '这个文件里没有主机，没有导入。',
       importTooLarge: '文件太大，没有导入。',
       importUnreadable: '无法读取这个文件，没有导入。',
+      export: '导出',
+      exported: '已导出 {n} 台主机到 {name}。',
+      exportInvalid: '有主机没有别名，或者有多台主机使用了同一个别名。导出前请先修正，否则导出的文件会少一台主机。',
+      exportSaveFailed: '无法保存导出的主机文件（{detail}）。',
       dirty: '有未保存的修改，离开页面前请保存。',
       saved: '已保存，从下一次模型请求起生效。',
       changed: '主机文件在编辑期间被修改。重新加载会丢弃这里的修改，请先记下需要保留的内容。',
@@ -174,6 +181,10 @@ window.__ModuleLoader__.load({
       importEmpty: 'The file has no hosts, so nothing was imported.',
       importTooLarge: 'The file is too large, so nothing was imported.',
       importUnreadable: 'The file could not be read, so nothing was imported.',
+      export: 'Export',
+      exported: 'Exported {n} hosts to {name}.',
+      exportInvalid: 'A host has no alias, or more than one host uses the same alias. Fix that before exporting, or the file would lose a host.',
+      exportSaveFailed: 'The exported host file could not be saved ({detail}).',
       dirty: 'Unsaved changes. Save them before you leave this page.',
       saved: 'Saved. It applies from the next model request.',
       changed: 'The host file changed while you were editing it. Reloading discards your edits here, so note what you want to keep first.',
@@ -399,6 +410,34 @@ window.__ModuleLoader__.load({
     const fingerprintOf = (drafts) => JSON.stringify(payloadOf(drafts).entries)
 
     /**
+     * The host file with the hosts the form shows, as the panel would write it:
+     * the same text for each entry a save would write, with the keys the form
+     * does not show kept as the file holds them.
+     * @param snapshot - the file the form was read from; a file that does not exist yet has no text.
+     * @param drafts - the hosts as the form holds them.
+     * @returns the file's complete text, or null when two hosts share an alias,
+     *   which one key of the file cannot hold.
+     */
+    function exportTextOf(snapshot, drafts) {
+      const aliases = drafts.map((draft) => draft.alias.trim())
+      if (aliases.some((alias) => alias === '') || new Set(aliases).size !== aliases.length) return null
+      let document = {}
+      if (typeof snapshot?.text === 'string') {
+        try {
+          // A byte order mark, which some Windows editors put in front of UTF-8, is not part of the JSON.
+          const parsed = JSON.parse(snapshot.text.replace(/^\uFEFF/, ''))
+          if (isRecord(parsed)) document = parsed
+        } catch {
+          // The form shows a file that is JSON; anything else is exported as a new document.
+        }
+      }
+      const hosts = {}
+      drafts.forEach((draft, index) => setKey(hosts, aliases[index], entryOf(draft)))
+      document.hosts = hosts
+      return `${JSON.stringify(document, null, 2)}\n`
+    }
+
+    /**
      * Key the problems of a refused table to the hosts they belong to, so each
      * stays under its host while other hosts are removed or added.
      * @param problems - the Host's problems, each naming its entry by position.
@@ -489,6 +528,9 @@ window.__ModuleLoader__.load({
         case 'imported': return { key: 'imported', params: { n: message.count ?? 0 } }
         case 'importedReplaced': return { key: 'importedReplaced', params: { n: message.count ?? 0, m: message.replaced ?? 0 } }
         case 'importNotObject': return { key: 'importNotObject', params: { name: message.name ?? '' } }
+        case 'exported': return { key: 'exported', params: { n: message.count ?? 0, name: message.name ?? '' } }
+        case 'exportInvalid': return { key: 'exportInvalid', params: {} }
+        case 'exportSaveFailed': return { key: 'exportSaveFailed', params: { detail: message.detail ?? '' } }
         case 'importNotJson':
         case 'importNoHosts':
         case 'importEmpty':
@@ -505,6 +547,7 @@ window.__ModuleLoader__.load({
       imported: { level: 'status', auto: true, clearOn: 'action' },
       importedReplaced: { level: 'status', auto: true, clearOn: 'action' },
       templateSaved: { level: 'status', auto: true, clearOn: 'action' },
+      exported: { level: 'status', auto: true, clearOn: 'action' },
       invalid: { level: 'alert', auto: true, clearOn: 'edit' },
       confirmReload: { level: 'alert', clearOn: 'edit' },
       changed: { level: 'alert', clearOn: 'action' },
@@ -519,6 +562,8 @@ window.__ModuleLoader__.load({
       importEmpty: { level: 'alert', auto: true, clearOn: 'action' },
       importTooLarge: { level: 'alert', auto: true, clearOn: 'action' },
       importUnreadable: { level: 'alert', auto: true, clearOn: 'action' },
+      exportInvalid: { level: 'alert', clearOn: 'edit' },
+      exportSaveFailed: { level: 'alert', clearOn: 'action' },
       templateFailed: { level: 'alert', clearOn: 'action' },
       templateSaveFailed: { level: 'alert', clearOn: 'action' },
       removed: { level: 'status', clearOn: 'action' },
@@ -733,6 +778,7 @@ window.__ModuleLoader__.load({
         dirty,
         canTemplate: (ready || status === 'failed') && !busy,
         canImport: ready && !raw && !busy,
+        canExport: ready && !raw && !busy && drafts.length > 0,
         canAdd: ready && !raw && !busy,
         canCopy: ready && !raw && !busy,
         canReload: ready && !busy,
@@ -966,6 +1012,28 @@ window.__ModuleLoader__.load({
         if (saved.status === 'cancelled') return
         update({ type: 'notice', notice: noticeOf('templateSaved', { name: saved.name ?? filename }) })
       }
+      /** Export the hosts the form shows as a host file, through the system's save dialog. */
+      const exportHosts = async () => {
+        const text = exportTextOf(snapshot, drafts)
+        // A file is keyed by alias, so hosts without one, or two with the same, cannot all be written.
+        if (text === null) {
+          update({ type: 'notice', notice: noticeOf('exportInvalid') })
+          return
+        }
+        update({ type: 'busy', busy: true })
+        let saved
+        try {
+          saved = await saveAs(EXPORT_FILENAME, text)
+        } catch (error) {
+          update({ type: 'busy', busy: false })
+          update({ type: 'notice', notice: noticeOf('exportSaveFailed', { detail: error?.name ?? 'write error' }) })
+          return
+        }
+        update({ type: 'busy', busy: false })
+        // A cancelled dialog is the person's choice, so it says nothing.
+        if (saved.status === 'cancelled') return
+        update({ type: 'notice', notice: noticeOf('exported', { count: drafts.length, name: saved.name ?? EXPORT_FILENAME }) })
+      }
       /** Import the hosts of a JSON file the person chooses into the form; saving writes them to the file. */
       const importFile = async (event) => {
         const file = event.target.files?.[0]
@@ -1164,6 +1232,7 @@ window.__ModuleLoader__.load({
               h('div', { className: 'dsh-ssh-actions' },
                 view.canTemplate ? h(Button, { id: 'dsh-ssh-template', disabled: busy, onClick: downloadTemplate }, t('template')) : null,
                 view.canImport ? h(Button, { id: 'dsh-ssh-import', disabled: busy, onClick: () => fileInput.current?.click() }, t('import')) : null,
+                view.canExport ? h(Button, { id: 'dsh-ssh-export', disabled: busy, onClick: exportHosts }, t('export')) : null,
                 view.canAdd ? h(Button, { onClick: () => update({ type: 'add' }) }, t('add')) : null,
                 view.canReload ? h(Button, { id: 'dsh-ssh-reload', onClick: () => (view.dirty ? update({ type: 'askReload' }) : reload()) }, t('reload')) : null,
                 status === 'ready' && !view.raw ? h(Button, { variant: 'primary', disabled: !view.canSave, onClick: submit }, busy ? t('saving') : t('save')) : null,
@@ -1211,7 +1280,7 @@ window.__ModuleLoader__.load({
 
     return {
       /** The form's arithmetic, separate from React so it can be checked without a browser. */
-      hostsEditor: { draftOf, entryOf, payloadOf, fingerprintOf, keyProblems, localProblemsOf, jumpOptions, copyName, importedOf, saveAs, messageOf, noticeOf, reduce, viewOf, INITIAL, call },
+      hostsEditor: { draftOf, entryOf, payloadOf, fingerprintOf, exportTextOf, keyProblems, localProblemsOf, jumpOptions, copyName, importedOf, saveAs, messageOf, noticeOf, reduce, viewOf, INITIAL, call },
       inject: ['slots', 'locale'],
       /**
        * Register the dictionary, the editor as a global panel, and the sidebar

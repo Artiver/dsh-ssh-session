@@ -19,7 +19,7 @@ const plugin = registrations[0].factory((name) => {
   assert.equal(name, 'react')
   return {}
 })
-const { draftOf, entryOf, payloadOf, fingerprintOf, keyProblems, localProblemsOf, jumpOptions, copyName, importedOf, saveAs, messageOf, noticeOf, reduce, viewOf, INITIAL, call } = plugin.hostsEditor
+const { draftOf, entryOf, payloadOf, fingerprintOf, exportTextOf, keyProblems, localProblemsOf, jumpOptions, copyName, importedOf, saveAs, messageOf, noticeOf, reduce, viewOf, INITIAL, call } = plugin.hostsEditor
 
 const ENTRY = { host: '10.0.0.5', port: 2222, username: 'ubuntu', password: 'login-secret', rootPassword: 'root-secret' }
 const VALID = { host: '10.0.0.5', username: 'root', password: 'login-secret' }
@@ -197,19 +197,24 @@ test('every message the panel can show is a sentence of both languages', async (
     messageOf(noticeOf('imported', { count: 2 })), messageOf(noticeOf('importedReplaced', { count: 3, replaced: 1 })),
     messageOf(noticeOf('importNotJson')), messageOf(noticeOf('importNoHosts')), messageOf(noticeOf('importNotObject', { name: 'nas' })),
     messageOf(noticeOf('importEmpty')), messageOf(noticeOf('importTooLarge')), messageOf(noticeOf('importUnreadable')),
+    messageOf(noticeOf('exported', { count: 2, name: 'ssh-hosts.json' })), messageOf(noticeOf('exportInvalid')),
+    messageOf(noticeOf('exportSaveFailed', { detail: 'QuotaExceededError' })),
     messageOf({ code: 'read-failed', detail: 'EACCES' }), messageOf({ code: 'template-failed', detail: 'ENOENT' }),
     messageOf(noticeOf('templateFailed', { detail: 'ENOENT' })), messageOf(noticeOf('templateSaveFailed', { detail: 'QuotaExceededError' })),
     messageOf({ code: 'network' }), messageOf({ code: 'http', status: 404 }),
   ]
   const keys = messages.map((message) => message.key)
   assert.deepEqual([...new Set(keys)].sort(), [
-    'changed', 'confirmReload', 'copied', 'http', 'importEmpty', 'importNoHosts', 'importNotJson', 'importNotObject', 'importTooLarge', 'importUnreadable',
+    'changed', 'confirmReload', 'copied', 'exportInvalid', 'exportSaveFailed', 'exported', 'http', 'importEmpty', 'importNoHosts', 'importNotJson', 'importNotObject', 'importTooLarge', 'importUnreadable',
     'imported', 'importedReplaced', 'invalid', 'loadFailed', 'network', 'removed', 'removedUntitled', 'saveNoHosts', 'saveNotJson', 'saved',
     'templateFailed', 'templateSaveFailed', 'templateSaved', 'unreadable', 'writeFailed',
   ])
   assert.deepEqual(messageOf(noticeOf('invalid', { count: 2 })), { key: 'invalid', params: { n: 2 } })
   assert.deepEqual(messageOf(noticeOf('imported', { count: 2 })), { key: 'imported', params: { n: 2 } })
   assert.deepEqual(messageOf(noticeOf('importedReplaced', { count: 3, replaced: 1 })), { key: 'importedReplaced', params: { n: 3, m: 1 } })
+  assert.deepEqual(messageOf(noticeOf('exported', { count: 2, name: 'ssh-hosts.json' })), { key: 'exported', params: { n: 2, name: 'ssh-hosts.json' } })
+  assert.deepEqual(messageOf(noticeOf('exportInvalid')), { key: 'exportInvalid', params: {} })
+  assert.deepEqual(messageOf(noticeOf('exportSaveFailed', { detail: 'QuotaExceededError' })), { key: 'exportSaveFailed', params: { detail: 'QuotaExceededError' } })
   assert.deepEqual(messageOf({ code: 'template-failed', detail: 'ENOENT' }), { key: 'templateFailed', params: { detail: 'ENOENT' } })
   assert.deepEqual(messageOf(noticeOf('templateFailed', { detail: 'ENOENT' })), { key: 'templateFailed', params: { detail: 'ENOENT' } })
   assert.deepEqual(messageOf(noticeOf('templateSaveFailed', { detail: 'QuotaExceededError' })), { key: 'templateSaveFailed', params: { detail: 'QuotaExceededError' } })
@@ -217,7 +222,7 @@ test('every message the panel can show is a sentence of both languages', async (
   // A refusal that carries no system code still has a sentence.
   assert.deepEqual(messageOf({ code: 'read-failed' }), { key: 'loadFailed', params: { code: 'read error' } })
   for (const dictionary of Object.values(dictionaries)) {
-    for (const key of [...keys, 'count', 'countOne', 'dirty', 'loading', 'notJson', 'noHostsRecord', 'entryNotObject', 'file', 'fileMissing', 'suNote', 'title', 'retry', 'undo', 'reload', 'add', 'save', 'saveText', 'saving', 'template', 'import', 'keepEditing', 'discardReload', 'su', 'viaNone', 'show', 'hide']) {
+    for (const key of [...keys, 'count', 'countOne', 'dirty', 'loading', 'notJson', 'noHostsRecord', 'entryNotObject', 'file', 'fileMissing', 'suNote', 'title', 'retry', 'undo', 'reload', 'add', 'save', 'saveText', 'saving', 'template', 'import', 'export', 'keepEditing', 'discardReload', 'su', 'viaNone', 'show', 'hide']) {
       assert.ok(key in dictionary, key)
     }
   }
@@ -334,7 +339,7 @@ test('what the panel shows follows from the state in every state it can be in', 
     if (view.count) assert.equal(typeof say(view.count), 'string')
   }
   assert.deepEqual(viewOf(states.reading), {
-    status: 'loading', raw: false, busy: false, dirty: false, canTemplate: false, canImport: false, canAdd: false, canCopy: false, canReload: false, canSave: false, canSaveText: false,
+    status: 'loading', raw: false, busy: false, dirty: false, canTemplate: false, canImport: false, canExport: false, canAdd: false, canCopy: false, canReload: false, canSave: false, canSaveText: false,
     file: null, reason: null, loading: { key: 'loading', params: {} }, failure: null, notice: null, undo: false, undoMessage: null, count: null, dirtyMessage: null, jump: {},
   })
   // Reading again after a failure is possible only once something was shown.
@@ -358,6 +363,12 @@ test('what the panel shows follows from the state in every state it can be in', 
   assert.equal(viewOf(states.loaded).canImport, true)
   assert.equal(viewOf(states.raw).canImport, false)
   assert.equal(viewOf(states.busy).canImport, false)
+  // Exporting writes the hosts the form shows; an empty form has nothing to export.
+  assert.equal(viewOf(states.loaded).canExport, true)
+  assert.equal(viewOf(states.empty).canExport, false)
+  assert.equal(viewOf(states.raw).canExport, false)
+  assert.equal(viewOf(states.busy).canExport, false)
+  assert.equal(viewOf(states.failed).canExport, false)
   assert.equal(viewOf(states.added).canSave, false)
   const resolved = reduce(states.added, { type: 'edit', key: 'new-0', field: 'rootPassword', value: 'secret' })
   assert.equal(viewOf(resolved).canSave, true)
@@ -518,6 +529,28 @@ test('a host file is read as the hosts to import, and a file that is not one say
   // A file the Host could not be asked to save is not imported; anything that is not text is unreadable.
   assert.deepEqual(importedOf('x'.repeat(1_048_577)), { ok: false, code: 'importTooLarge' })
   assert.deepEqual(importedOf(null), { ok: false, code: 'importUnreadable' })
+})
+
+test('the hosts the form shows are written as the host file, with the keys the form does not show', () => {
+  const snapshot = { text: '{\n  "_comment": "kept",\n  "hosts": { "old": { "host": "10.0.0.1" } }\n}\n' }
+  const drafts = [draft(VALID), { ...draft(ENTRY, 'box', 'host-1'), host: '10.0.0.9' }]
+  const text = exportTextOf(snapshot, drafts)
+  // The hosts the form shows replace the file's table; every other key of the file stays as it is.
+  assert.deepEqual(JSON.parse(text), { _comment: 'kept', hosts: { nas: VALID, box: { ...ENTRY, host: '10.0.0.9' } } })
+  // The text is the file's own format: two-space indentation and a final newline.
+  assert.equal(text, `${JSON.stringify(JSON.parse(text), null, 2)}\n`)
+  // A file that does not exist yet, or a byte order mark in front of the JSON, starts a new document.
+  assert.deepEqual(JSON.parse(exportTextOf({ text: null }, [draft(VALID)])), { hosts: { nas: VALID } })
+  assert.deepEqual(JSON.parse(exportTextOf(undefined, [draft(ENTRY)])), { hosts: { nas: ENTRY } })
+  assert.deepEqual(JSON.parse(exportTextOf({ text: '\uFEFF{"hosts":{}}' }, [draft(ENTRY)])), { hosts: { nas: ENTRY } })
+  // Aliases are the keys of the file: a blank one, or a repeated one, cannot be written without losing a host.
+  assert.equal(exportTextOf(snapshot, [draft(VALID), draft(ENTRY, 'nas', 'host-1')]), null)
+  assert.equal(exportTextOf(snapshot, [{ ...draft(VALID), alias: ' ' }]), null)
+  // A key named like a member of every object is written as an entry of its own, as the form keeps it.
+  const tricky = draft(JSON.parse('{"host":"h","username":"u","password":"p","__proto__":{"a":1}}'))
+  const written = JSON.parse(exportTextOf({ text: null }, [tricky]))
+  assert.equal(Object.hasOwn(written.hosts.nas, '__proto__'), true)
+  assert.deepEqual(written.hosts.nas.__proto__, { a: 1 })
 })
 
 test('an import adds hosts and replaces the ones with the same alias, and waits for save', () => {
