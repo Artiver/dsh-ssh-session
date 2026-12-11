@@ -6,9 +6,10 @@
  * sidebar, labelled SSH 主机 (SSH hosts), and selects the `main` panel registered
  * under the same id — the entry point the Plugins and Automation tasks rows use.
  * The editor reads and writes the host file through the routes the Host half
- * registers (`lib/host-editor.js`). The rules of a host entry are checked there,
- * because sessions are opened under the same rules; this file keeps the form and
- * words the problems it is answered.
+ * registers (`lib/host-editor.js`). It also downloads the example host file as a
+ * template, and reads the hosts of a JSON file the person chooses. The rules of
+ * a host entry are checked there, because sessions are opened under the same
+ * rules; this file keeps the form and words the problems it is answered.
  *
  * The bundle is a plain script: no build step and no JSX. React comes from the
  * browser's module table, and nothing is imported from the DSH installation.
@@ -21,7 +22,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const { useCallback, useEffect, useState } = React
+    const { useCallback, useEffect, useRef, useState } = React
 
     /** Locale namespace of the editor's dictionary. */
     const NS = 'sshSession'
@@ -32,8 +33,11 @@ window.__ModuleLoader__.load({
     /** The Host routes in browser-relative form: the same paths without their leading slash. */
     const HOSTS_ROUTE = 'api/ssh-session.hosts'
     const HOSTS_TEXT_ROUTE = 'api/ssh-session.hosts.text'
+    const HOSTS_TEMPLATE_ROUTE = 'api/ssh-session.hosts.template'
     /** How long the panel waits for an answer before it reports that DSH cannot be reached. */
     const CALL_TIMEOUT_MS = 30_000
+    /** The most one imported file may carry: what the Host accepts for a table, so it could be saved. */
+    const MAX_IMPORT_BYTES = 1_048_576
     /** Keys of a host entry the form edits. Any other key of an entry is written back as the file holds it. */
     const EDITED = ['host', 'port', 'username', 'password', 'rootUsername', 'rootPassword', 'via', 'suPromptPattern']
     /** Why a file is shown as text instead of as a form. */
@@ -68,6 +72,19 @@ window.__ModuleLoader__.load({
       save: '保存',
       saveText: '保存 JSON',
       saving: '正在保存…',
+      template: '模板',
+      import: '导入',
+      templateSaved: '已保存模板 {name}。',
+      templateFailed: '无法读取模板文件（{detail}）。',
+      templateSaveFailed: '无法保存模板文件（{detail}）。',
+      imported: '已导入 {n} 台主机，保存后才会写入文件。',
+      importedReplaced: '已导入 {n} 台主机，其中 {m} 台覆盖了同名主机；保存后才会写入文件。',
+      importNotJson: '这个文件不是有效的 JSON，没有导入。',
+      importNoHosts: '文件的顶层需要是含有 "hosts" 对象的 JSON，没有导入。',
+      importNotObject: '主机 {name} 的条目不是对象，没有导入。',
+      importEmpty: '这个文件里没有主机，没有导入。',
+      importTooLarge: '文件太大，没有导入。',
+      importUnreadable: '无法读取这个文件，没有导入。',
       dirty: '有未保存的修改，离开页面前请保存。',
       saved: '已保存，从下一次模型请求起生效。',
       changed: '主机文件在编辑期间被修改。重新加载会丢弃这里的修改，请先记下需要保留的内容。',
@@ -144,6 +161,19 @@ window.__ModuleLoader__.load({
       save: 'Save',
       saveText: 'Save JSON',
       saving: 'Saving…',
+      template: 'Download template',
+      import: 'Import',
+      templateSaved: 'Saved {name}.',
+      templateFailed: 'The template file could not be read ({detail}).',
+      templateSaveFailed: 'The template file could not be saved ({detail}).',
+      imported: 'Imported {n} hosts. They are written to the file when you save.',
+      importedReplaced: 'Imported {n} hosts, {m} of which replaced hosts of the same name. They are written to the file when you save.',
+      importNotJson: 'The file is not valid JSON, so nothing was imported.',
+      importNoHosts: 'The file must be a JSON object with a "hosts" object, so nothing was imported.',
+      importNotObject: 'The entry of host {name} is not an object, so nothing was imported.',
+      importEmpty: 'The file has no hosts, so nothing was imported.',
+      importTooLarge: 'The file is too large, so nothing was imported.',
+      importUnreadable: 'The file could not be read, so nothing was imported.',
       dirty: 'Unsaved changes. Save them before you leave this page.',
       saved: 'Saved. It applies from the next model request.',
       changed: 'The host file changed while you were editing it. Reloading discards your edits here, so note what you want to keep first.',
@@ -291,6 +321,36 @@ window.__ModuleLoader__.load({
     const blankDraft = () => ({ ...draftOf({}), su: true })
 
     /**
+     * Read a file the person chose as the hosts to import into the form. The
+     * file is a host file, the shape the Host writes and the template shows: an
+     * object whose `hosts` record maps aliases to entries. Nothing is checked
+     * beyond that shape here; the form and the Host check the entries, as they do
+     * for a host typed in or read from the file.
+     * @param text - the file's content.
+     * @returns `{ ok: true, entries }` with each alias and its entry as written,
+     *   or `{ ok: false, code, name? }` naming why nothing can be imported.
+     */
+    function importedOf(text) {
+      if (typeof text !== 'string') return { ok: false, code: 'importUnreadable' }
+      if (new TextEncoder().encode(text).length > MAX_IMPORT_BYTES) return { ok: false, code: 'importTooLarge' }
+      let parsed
+      try {
+        // A byte order mark, which some Windows editors put in front of UTF-8, is not part of the JSON.
+        parsed = JSON.parse(text.replace(/^\uFEFF/, ''))
+      } catch {
+        return { ok: false, code: 'importNotJson' }
+      }
+      if (!isRecord(parsed) || !isRecord(parsed.hosts)) return { ok: false, code: 'importNoHosts' }
+      const entries = []
+      for (const [alias, entry] of Object.entries(parsed.hosts)) {
+        if (!isRecord(entry)) return { ok: false, code: 'importNotObject', name: alias }
+        entries.push({ alias, entry })
+      }
+      if (entries.length === 0) return { ok: false, code: 'importEmpty' }
+      return { ok: true, entries }
+    }
+
+    /**
      * The entry to write for one host. The keys the form does not edit keep
      * their value and their place; an edited setting that is blank is left out.
      * @param draft - one host as the form holds it.
@@ -422,6 +482,18 @@ window.__ModuleLoader__.load({
         case 'saveNoHosts': return { key: 'saveNoHosts', params: {} }
         case 'unreadable': return { key: 'unreadable', params: {} }
         case 'read-failed': return { key: 'loadFailed', params: { code: message.detail ?? 'read error' } }
+        case 'templateSaved': return { key: 'templateSaved', params: { name: message.name ?? '' } }
+        case 'templateFailed':
+        case 'template-failed': return { key: 'templateFailed', params: { detail: message.detail ?? '' } }
+        case 'templateSaveFailed': return { key: 'templateSaveFailed', params: { detail: message.detail ?? '' } }
+        case 'imported': return { key: 'imported', params: { n: message.count ?? 0 } }
+        case 'importedReplaced': return { key: 'importedReplaced', params: { n: message.count ?? 0, m: message.replaced ?? 0 } }
+        case 'importNotObject': return { key: 'importNotObject', params: { name: message.name ?? '' } }
+        case 'importNotJson':
+        case 'importNoHosts':
+        case 'importEmpty':
+        case 'importTooLarge':
+        case 'importUnreadable': return { key: message.code, params: {} }
         default: return { key: 'http', params: { status: message.status ?? '' } }
       }
     }
@@ -430,6 +502,9 @@ window.__ModuleLoader__.load({
     const NOTICES = {
       saved: { level: 'status', auto: true, clearOn: 'edit' },
       copied: { level: 'status', auto: true, clearOn: 'edit' },
+      imported: { level: 'status', auto: true, clearOn: 'action' },
+      importedReplaced: { level: 'status', auto: true, clearOn: 'action' },
+      templateSaved: { level: 'status', auto: true, clearOn: 'action' },
       invalid: { level: 'alert', auto: true, clearOn: 'edit' },
       confirmReload: { level: 'alert', clearOn: 'edit' },
       changed: { level: 'alert', clearOn: 'action' },
@@ -438,6 +513,14 @@ window.__ModuleLoader__.load({
       http: { level: 'alert', clearOn: 'action' },
       saveNotJson: { level: 'alert', clearOn: 'edit' },
       saveNoHosts: { level: 'alert', clearOn: 'edit' },
+      importNotJson: { level: 'alert', auto: true, clearOn: 'action' },
+      importNoHosts: { level: 'alert', auto: true, clearOn: 'action' },
+      importNotObject: { level: 'alert', auto: true, clearOn: 'action' },
+      importEmpty: { level: 'alert', auto: true, clearOn: 'action' },
+      importTooLarge: { level: 'alert', auto: true, clearOn: 'action' },
+      importUnreadable: { level: 'alert', auto: true, clearOn: 'action' },
+      templateFailed: { level: 'alert', clearOn: 'action' },
+      templateSaveFailed: { level: 'alert', clearOn: 'action' },
       removed: { level: 'status', clearOn: 'action' },
       unreadable: { level: 'alert', clearOn: 'action' },
     }
@@ -497,7 +580,7 @@ window.__ModuleLoader__.load({
     function refused(state, answer) {
       const code = {
         invalid: 'invalid', changed: 'changed', 'write-failed': 'writeFailed', network: 'network', unreadable: 'unreadable',
-        'not-json': 'saveNotJson', 'no-hosts-record': 'saveNoHosts',
+        'not-json': 'saveNotJson', 'no-hosts-record': 'saveNoHosts', 'template-failed': 'templateFailed',
       }[answer.code] ?? 'http'
       const problems = Array.isArray(answer.problems) ? keyProblems(answer.problems, state.drafts) : state.problems
       // The Host lists every problem of the table, so its list replaces the one shown before.
@@ -563,6 +646,40 @@ window.__ModuleLoader__.load({
           const blank = { ...blankDraft(), key: `new-${state.fresh}`, alias: '' }
           return { ...state, fresh: state.fresh + 1, drafts: [...state.drafts, blank], notice: noticeAfter(state.notice, 'action'), removed: null, focusKey: blank.key }
         }
+        case 'import': {
+          // Only a form can take imported hosts; the raw editor shows a file the form cannot.
+          if (state.status !== 'ready' || !Array.isArray(state.snapshot?.hosts) || action.entries.length === 0) return state
+          const imported = action.entries.map(({ alias, entry }, index) => ({ ...draftOf(entry), key: `new-${state.fresh + index}`, alias }))
+          const drafts = [...state.drafts]
+          // A host of the form with the same alias gives its place to the imported one; any other is added.
+          const positions = new Map(drafts.map((draft, index) => [draft.alias.trim(), index]))
+          let replaced = 0
+          for (const draft of imported) {
+            const index = positions.get(draft.alias.trim())
+            if (index === undefined) {
+              positions.set(draft.alias.trim(), drafts.length)
+              drafts.push(draft)
+            } else {
+              drafts[index] = draft
+              replaced += 1
+            }
+          }
+          // Problems were reported for the hosts shown before; an imported host gets its own when the Host checks the table.
+          const importedAliases = new Set(imported.map((draft) => draft.alias.trim()))
+          const problems = state.problems.filter((problem) => {
+            const previous = state.drafts.find((draft) => draft.key === problem.key)
+            return previous === undefined || !importedAliases.has(previous.alias.trim())
+          })
+          return {
+            ...state,
+            fresh: state.fresh + imported.length,
+            drafts,
+            problems,
+            removed: null,
+            focusKey: imported[0].key,
+            notice: noticeOf(replaced === 0 ? 'imported' : 'importedReplaced', { count: imported.length, replaced }),
+          }
+        }
         case 'copy': {
           const index = state.drafts.findIndex((draft) => draft.key === action.key)
           if (index < 0) return state
@@ -614,6 +731,8 @@ window.__ModuleLoader__.load({
         raw,
         busy,
         dirty,
+        canTemplate: (ready || status === 'failed') && !busy,
+        canImport: ready && !raw && !busy,
         canAdd: ready && !raw && !busy,
         canCopy: ready && !raw && !busy,
         canReload: ready && !busy,
@@ -668,6 +787,63 @@ window.__ModuleLoader__.load({
     /** The id of a field's control in the page. @param key - the form's key of a host. @param field - the field's name. */
     const idOf = (key, field) => `dsh-ssh-${key}-${field}`
 
+    /**
+     * Write a text file where the system's save dialog says, which is what the
+     * Desktop shell offers. A page that cannot show that dialog, such as a plain
+     * browser, hands the file to the browser's download instead.
+     * @param filename - the name the dialog offers.
+     * @param text - the file's content.
+     * @returns `{ status: 'saved', name }`, `{ status: 'cancelled' }`, or `{ status: 'downloaded' }`.
+     * @throws the error of a dialog or a write that failed, for the caller to report.
+     */
+    async function saveAs(filename, text) {
+      if (typeof window.showSaveFilePicker !== 'function') {
+        download(filename, text)
+        return { status: 'downloaded' }
+      }
+      let handle
+      try {
+        handle = await window.showSaveFilePicker({ suggestedName: filename })
+      } catch (error) {
+        // Closing the dialog is a decision, not a failure.
+        if (error?.name === 'AbortError') return { status: 'cancelled' }
+        throw error
+      }
+      const writable = await handle.createWritable()
+      try {
+        await writable.write(text)
+        await writable.close()
+      } catch (error) {
+        // A half-written file is not left behind when the disk refuses the content.
+        try {
+          await writable.abort()
+        } catch {
+          // The write failure is the one to report.
+        }
+        throw error
+      }
+      return { status: 'saved', name: typeof handle.name === 'string' && handle.name !== '' ? handle.name : filename }
+    }
+
+    /**
+     * Hand text to the browser as a download, for a page without the system's
+     * save dialog.
+     * @param filename - the name the browser's download offers.
+     * @param text - the file's content.
+     */
+    function download(filename, text) {
+      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = filename
+      link.style.display = 'none'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      // The browser reads the file as the link is clicked; the blob can go once it has.
+      setTimeout(() => URL.revokeObjectURL(url), 1_000)
+    }
+
     /** A text button; `variant` is `primary`, `danger`, or omitted for a bordered one. */
     function Button({ id, variant, onClick, disabled, label, children }) {
       return h('button', {
@@ -690,12 +866,14 @@ window.__ModuleLoader__.load({
     }
 
     /** The editor page: the form, or the file as text when the form cannot show it. */
-    function HostsEditor({ t, load, save, saveText }) {
+    function HostsEditor({ t, load, save, saveText, template }) {
       const [state, setState] = useState(INITIAL)
       const update = useCallback((action) => setState((previous) => reduce(previous, action)), [])
       const view = viewOf(state)
       const { status, snapshot, drafts, problems, rawText, busy, shown, focusKey } = state
       const say = (message) => (message === null || message === undefined ? '' : t(message.key, message.params))
+      // The file picker is hidden; the Import button opens it, so the panel's buttons look alike.
+      const fileInput = useRef(null)
 
       useEffect(() => {
         let current = true
@@ -760,6 +938,58 @@ window.__ModuleLoader__.load({
         update({ type: 'busy', busy: true })
         const answer = await saveText({ revision: snapshot.revision, text: rawText }).catch(() => ({ ok: false, code: 'network' }))
         update(answer.ok ? { type: 'saved', snapshot: answer.value } : { type: 'refused', answer })
+      }
+      /** Save the example host file the plugin ships through the system's save dialog. */
+      const downloadTemplate = async () => {
+        update({ type: 'busy', busy: true })
+        const answer = await template().catch(() => ({ ok: false, code: 'network' }))
+        if (!answer.ok) {
+          update({ type: 'refused', answer })
+          return
+        }
+        const { filename, text } = answer.value
+        // An answer without both parts is not the template, whatever its status said.
+        if (typeof filename !== 'string' || filename.trim() === '' || typeof text !== 'string') {
+          update({ type: 'refused', answer: { ok: false, code: 'unreadable' } })
+          return
+        }
+        let saved
+        try {
+          saved = await saveAs(filename, text)
+        } catch (error) {
+          update({ type: 'busy', busy: false })
+          update({ type: 'notice', notice: noticeOf('templateSaveFailed', { detail: error?.name ?? 'write error' }) })
+          return
+        }
+        update({ type: 'busy', busy: false })
+        // A cancelled dialog is the person's choice, so it says nothing.
+        if (saved.status === 'cancelled') return
+        update({ type: 'notice', notice: noticeOf('templateSaved', { name: saved.name ?? filename }) })
+      }
+      /** Import the hosts of a JSON file the person chooses into the form; saving writes them to the file. */
+      const importFile = async (event) => {
+        const file = event.target.files?.[0]
+        // The same file can be chosen again after it was refused, and picking one is not a save.
+        event.target.value = ''
+        if (file === undefined) return
+        // A file larger than a table the Host accepts cannot be saved, so it is not read.
+        if (file.size > MAX_IMPORT_BYTES) {
+          update({ type: 'notice', notice: noticeOf('importTooLarge') })
+          return
+        }
+        let text
+        try {
+          text = await file.text()
+        } catch {
+          update({ type: 'notice', notice: noticeOf('importUnreadable') })
+          return
+        }
+        const result = importedOf(text)
+        if (!result.ok) {
+          update({ type: 'notice', notice: noticeOf(result.code, { name: result.name }) })
+          return
+        }
+        update({ type: 'import', entries: result.entries })
       }
 
       /** The problem under one field of one host, if any: one the Host reported, or one the form sees itself. */
@@ -913,6 +1143,16 @@ window.__ModuleLoader__.load({
 
       return h('div', { className: 'dsh-ssh-page' },
         h('style', null, CSS),
+        // The picker behind the Import button; a file chosen here is read and offered to the form.
+        h('input', {
+          type: 'file',
+          accept: '.json,application/json',
+          ref: fileInput,
+          style: { display: 'none' },
+          tabIndex: -1,
+          'aria-hidden': 'true',
+          onChange: importFile,
+        }),
         // The panel is a page of its own in the shell's central column: a centred column that scrolls, headed
         // like the other first-level pages.
         h('div', { className: 'dsh-ssh-pageScroll' },
@@ -922,6 +1162,8 @@ window.__ModuleLoader__.load({
               view.count ? h('span', { className: 'dsh-ssh-count' }, say(view.count)) : null,
               view.dirtyMessage ? h('span', { className: 'dsh-ssh-count' }, say(view.dirtyMessage)) : null,
               h('div', { className: 'dsh-ssh-actions' },
+                view.canTemplate ? h(Button, { id: 'dsh-ssh-template', disabled: busy, onClick: downloadTemplate }, t('template')) : null,
+                view.canImport ? h(Button, { id: 'dsh-ssh-import', disabled: busy, onClick: () => fileInput.current?.click() }, t('import')) : null,
                 view.canAdd ? h(Button, { onClick: () => update({ type: 'add' }) }, t('add')) : null,
                 view.canReload ? h(Button, { id: 'dsh-ssh-reload', onClick: () => (view.dirty ? update({ type: 'askReload' }) : reload()) }, t('reload')) : null,
                 status === 'ready' && !view.raw ? h(Button, { variant: 'primary', disabled: !view.canSave, onClick: submit }, busy ? t('saving') : t('save')) : null,
@@ -969,7 +1211,7 @@ window.__ModuleLoader__.load({
 
     return {
       /** The form's arithmetic, separate from React so it can be checked without a browser. */
-      hostsEditor: { draftOf, entryOf, payloadOf, fingerprintOf, keyProblems, localProblemsOf, jumpOptions, copyName, messageOf, noticeOf, reduce, viewOf, INITIAL, call },
+      hostsEditor: { draftOf, entryOf, payloadOf, fingerprintOf, keyProblems, localProblemsOf, jumpOptions, copyName, importedOf, saveAs, messageOf, noticeOf, reduce, viewOf, INITIAL, call },
       inject: ['slots', 'locale'],
       /**
        * Register the dictionary, the editor as a global panel, and the sidebar
@@ -984,6 +1226,7 @@ window.__ModuleLoader__.load({
           load: () => call(HOSTS_ROUTE),
           save: (submission) => call(HOSTS_ROUTE, submission),
           saveText: (submission) => call(HOSTS_TEXT_ROUTE, submission),
+          template: () => call(HOSTS_TEMPLATE_ROUTE),
         }
         // The editor is a global panel: the sidebar entry below selects this exact key in the central column.
         ctx.effect(() => ctx.slots.inject('main', () => ctx.slots.register({

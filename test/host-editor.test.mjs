@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto'
 import { chmodSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { EditorError, HOSTS_ROUTE, HOSTS_TEXT_ROUTE, MAX_BODY_BYTES, readForEditor, registerHostRoutes, saveEntries, saveText, tableProblems } from '../lib/host-editor.js'
+import { EditorError, HOSTS_ROUTE, HOSTS_TEMPLATE_ROUTE, HOSTS_TEXT_ROUTE, MAX_BODY_BYTES, readForEditor, registerHostRoutes, saveEntries, saveText, tableProblems } from '../lib/host-editor.js'
 
 const VALID = { host: '10.0.0.5', username: 'ubuntu', password: 'login-secret' }
 
@@ -323,14 +323,27 @@ test('the routes read and write the file for the browser and answer a refusal wi
     throw new Error('a host that could not be registered')
   })
   // The connection keeps one route per path: reading and writing the file share it.
-  assert.deepEqual([...web.routes.keys()].sort(), [HOSTS_ROUTE, HOSTS_TEXT_ROUTE])
+  assert.deepEqual([...web.routes.keys()].sort(), [HOSTS_ROUTE, HOSTS_TEMPLATE_ROUTE, HOSTS_TEXT_ROUTE])
+  // A route that does not name how its body arrives is read as a stream, which a GET cannot be.
+  for (const route of web.routes.values()) assert.equal(route.requestBody, 'buffered', route.path)
   const hosts = web.routes.get(HOSTS_ROUTE)
   assert.deepEqual([...hosts.methods].sort(), ['GET', 'POST'])
+  const template = web.routes.get(HOSTS_TEMPLATE_ROUTE)
+  assert.deepEqual([...template.methods], ['GET'])
 
   const read = await call(hosts)
   assert.equal(read.status, 200)
   assert.equal(read.headers.get('cache-control'), 'no-store')
   assert.deepEqual(await read.json(), { path: file, revision: null, exists: false, text: null, hosts: [], problems: [], error: null })
+
+  // The template is the example file that ships beside the plugin, and needs no host file to answer.
+  const example = await call(template)
+  assert.equal(example.status, 200)
+  assert.equal(example.headers.get('cache-control'), 'no-store')
+  assert.deepEqual(await example.json(), {
+    filename: 'ssh-hosts.example.json',
+    text: readFileSync(new URL('../ssh-hosts.example.json', import.meta.url), 'utf8'),
+  })
 
   const refused = await call(hosts, posted({ revision: null, entries: [{ alias: 'nas', entry: { ...VALID, host: '' } }] }))
   assert.equal(refused.status, 422)

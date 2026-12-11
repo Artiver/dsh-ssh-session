@@ -10,7 +10,7 @@ Persistent root shells on the hosts you configure, driven by the agent through t
 
 ## Setup
 
-1. Add your hosts. Open **SSH hosts** in the sidebar and fill them in on that page: the editor checks every host and creates the host file when it does not exist yet. Or copy `ssh-hosts.example.json` to `ssh-hosts.json` beside the plugin (or set `hostsFile` to another file) and fill in one entry per host:
+1. Add your hosts. Open **SSH hosts** in the sidebar and fill them in on that page: the editor checks every host and creates the host file when it does not exist yet. **Download template** opens the system save dialog and saves the bundled `ssh-hosts.example.json` where you choose; fill it in and bring it back with **Import**. Or copy `ssh-hosts.example.json` to `ssh-hosts.json` beside the plugin (or set `hostsFile` to another file) and fill in one entry per host:
 
 ```json
 {

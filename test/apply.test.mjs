@@ -169,7 +169,7 @@ test('the host-file editor is served where the Web connection is, and what it wr
   } } }
   const web = harness(t, { connection })
   apply(web.ctx, { hostsFile: web.hostsFile })
-  assert.deepEqual([...routes.keys()].sort(), ['/api/ssh-session.hosts', '/api/ssh-session.hosts.text'])
+  assert.deepEqual([...routes.keys()].sort(), ['/api/ssh-session.hosts', '/api/ssh-session.hosts.template', '/api/ssh-session.hosts.text'])
 
   const saved = await routes.get('/api/ssh-session.hosts').fetch(new Request('http://127.0.0.1/api/ssh-session.hosts', {
     method: 'POST', headers: { 'content-type': 'application/json' },

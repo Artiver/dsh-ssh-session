@@ -19,7 +19,7 @@ const plugin = registrations[0].factory((name) => {
   assert.equal(name, 'react')
   return {}
 })
-const { draftOf, entryOf, payloadOf, fingerprintOf, keyProblems, localProblemsOf, jumpOptions, copyName, messageOf, noticeOf, reduce, viewOf, INITIAL, call } = plugin.hostsEditor
+const { draftOf, entryOf, payloadOf, fingerprintOf, keyProblems, localProblemsOf, jumpOptions, copyName, importedOf, saveAs, messageOf, noticeOf, reduce, viewOf, INITIAL, call } = plugin.hostsEditor
 
 const ENTRY = { host: '10.0.0.5', port: 2222, username: 'ubuntu', password: 'login-secret', rootPassword: 'root-secret' }
 const VALID = { host: '10.0.0.5', username: 'root', password: 'login-secret' }
@@ -108,8 +108,74 @@ test('applying registers a dictionary for both languages, the editor page and it
   assert.equal(typeof entry.component, 'function')
   // The editor reaches the Host only through the face it is given.
   const face = page.options.inject()
-  assert.deepEqual(Object.keys(face).sort(), ['load', 'save', 'saveText'])
+  assert.deepEqual(Object.keys(face).sort(), ['load', 'save', 'saveText', 'template'])
   for (const operation of Object.values(face)) assert.equal(typeof operation, 'function')
+})
+
+test('the template the panel offers is fetched from the Host route', async () => {
+  const ctx = context()
+  plugin.apply(ctx)
+  const face = ctx.entries[0].options.inject()
+  const original = globalThis.fetch
+  const requests = []
+  globalThis.fetch = async (route, init) => {
+    requests.push({ route, init })
+    return new Response(JSON.stringify({ filename: 'ssh-hosts.example.json', text: '{"hosts":{}}' }), { status: 200, headers: { 'content-type': 'application/json' } })
+  }
+  try {
+    assert.deepEqual(await face.template(), { ok: true, value: { filename: 'ssh-hosts.example.json', text: '{"hosts":{}}' } })
+    assert.equal(requests[0].route, 'api/ssh-session.hosts.template')
+    assert.equal(requests[0].init.method, 'GET')
+    assert.equal(requests[0].init.credentials, 'same-origin')
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+test('the template is written where the system save dialog says, and a cancel writes nothing', async () => {
+  const written = []
+  globalThis.window.showSaveFilePicker = async ({ suggestedName }) => {
+    assert.equal(suggestedName, 'ssh-hosts.example.json')
+    return {
+      name: 'my-hosts.json',
+      async createWritable() {
+        return {
+          async write(text) { written.push(['write', text]) },
+          async close() { written.push(['close']) },
+          async abort() { written.push(['abort']) },
+        }
+      },
+    }
+  }
+  // The dialog is asked for the template's own name, and the file is written and closed there.
+  assert.deepEqual(await saveAs('ssh-hosts.example.json', '{"hosts":{}}'), { status: 'saved', name: 'my-hosts.json' })
+  assert.deepEqual(written, [['write', '{"hosts":{}}'], ['close']])
+  // A handle without a name still reports the suggested one.
+  globalThis.window.showSaveFilePicker = async () => ({
+    name: '',
+    async createWritable() { return { async write() {}, async close() {}, async abort() {} } },
+  })
+  assert.deepEqual(await saveAs('ssh-hosts.example.json', 'x'), { status: 'saved', name: 'ssh-hosts.example.json' })
+  // Closing the dialog is a decision, not a failure.
+  globalThis.window.showSaveFilePicker = async () => {
+    throw Object.assign(new Error('closed'), { name: 'AbortError' })
+  }
+  assert.deepEqual(await saveAs('ssh-hosts.example.json', 'x'), { status: 'cancelled' })
+  // A refused write discards the file and reaches the caller, which reports it.
+  const aborted = []
+  globalThis.window.showSaveFilePicker = async () => ({
+    name: 'my-hosts.json',
+    async createWritable() {
+      return {
+        async write() { throw Object.assign(new Error('disk full'), { name: 'QuotaExceededError' }) },
+        async close() {},
+        async abort() { aborted.push('abort') },
+      }
+    },
+  })
+  await assert.rejects(saveAs('ssh-hosts.example.json', 'x'), { name: 'QuotaExceededError' })
+  assert.deepEqual(aborted, ['abort'])
+  delete globalThis.window.showSaveFilePicker
 })
 
 test('every rule the Host reports and every field it names has a sentence in both languages', () => {
@@ -127,18 +193,31 @@ test('every message the panel can show is a sentence of both languages', async (
     messageOf(noticeOf('writeFailed', { detail: 'EPERM' })), messageOf(noticeOf('network')), messageOf(noticeOf('http', { status: 401 })),
     messageOf(noticeOf('saveNotJson')), messageOf(noticeOf('saveNoHosts')), messageOf(noticeOf('confirmReload')), messageOf(noticeOf('unreadable')),
     messageOf(noticeOf('removed', { name: 'nas' })), messageOf(noticeOf('removed', { name: '' })),
-    messageOf({ code: 'read-failed', detail: 'EACCES' }), messageOf({ code: 'network' }), messageOf({ code: 'http', status: 404 }),
+    messageOf(noticeOf('templateSaved', { name: 'ssh-hosts.example.json' })),
+    messageOf(noticeOf('imported', { count: 2 })), messageOf(noticeOf('importedReplaced', { count: 3, replaced: 1 })),
+    messageOf(noticeOf('importNotJson')), messageOf(noticeOf('importNoHosts')), messageOf(noticeOf('importNotObject', { name: 'nas' })),
+    messageOf(noticeOf('importEmpty')), messageOf(noticeOf('importTooLarge')), messageOf(noticeOf('importUnreadable')),
+    messageOf({ code: 'read-failed', detail: 'EACCES' }), messageOf({ code: 'template-failed', detail: 'ENOENT' }),
+    messageOf(noticeOf('templateFailed', { detail: 'ENOENT' })), messageOf(noticeOf('templateSaveFailed', { detail: 'QuotaExceededError' })),
+    messageOf({ code: 'network' }), messageOf({ code: 'http', status: 404 }),
   ]
   const keys = messages.map((message) => message.key)
   assert.deepEqual([...new Set(keys)].sort(), [
-    'changed', 'confirmReload', 'copied', 'http', 'invalid', 'loadFailed', 'network', 'removed', 'removedUntitled', 'saveNoHosts', 'saveNotJson', 'saved', 'unreadable', 'writeFailed',
+    'changed', 'confirmReload', 'copied', 'http', 'importEmpty', 'importNoHosts', 'importNotJson', 'importNotObject', 'importTooLarge', 'importUnreadable',
+    'imported', 'importedReplaced', 'invalid', 'loadFailed', 'network', 'removed', 'removedUntitled', 'saveNoHosts', 'saveNotJson', 'saved',
+    'templateFailed', 'templateSaveFailed', 'templateSaved', 'unreadable', 'writeFailed',
   ])
   assert.deepEqual(messageOf(noticeOf('invalid', { count: 2 })), { key: 'invalid', params: { n: 2 } })
+  assert.deepEqual(messageOf(noticeOf('imported', { count: 2 })), { key: 'imported', params: { n: 2 } })
+  assert.deepEqual(messageOf(noticeOf('importedReplaced', { count: 3, replaced: 1 })), { key: 'importedReplaced', params: { n: 3, m: 1 } })
+  assert.deepEqual(messageOf({ code: 'template-failed', detail: 'ENOENT' }), { key: 'templateFailed', params: { detail: 'ENOENT' } })
+  assert.deepEqual(messageOf(noticeOf('templateFailed', { detail: 'ENOENT' })), { key: 'templateFailed', params: { detail: 'ENOENT' } })
+  assert.deepEqual(messageOf(noticeOf('templateSaveFailed', { detail: 'QuotaExceededError' })), { key: 'templateSaveFailed', params: { detail: 'QuotaExceededError' } })
   assert.deepEqual(messageOf({ code: 'read-failed', detail: 'EACCES' }), { key: 'loadFailed', params: { code: 'EACCES' } })
   // A refusal that carries no system code still has a sentence.
   assert.deepEqual(messageOf({ code: 'read-failed' }), { key: 'loadFailed', params: { code: 'read error' } })
   for (const dictionary of Object.values(dictionaries)) {
-    for (const key of [...keys, 'count', 'countOne', 'dirty', 'loading', 'notJson', 'noHostsRecord', 'entryNotObject', 'file', 'fileMissing', 'suNote', 'title', 'retry', 'undo', 'reload', 'add', 'save', 'saveText', 'saving', 'keepEditing', 'discardReload', 'su', 'viaNone', 'show', 'hide']) {
+    for (const key of [...keys, 'count', 'countOne', 'dirty', 'loading', 'notJson', 'noHostsRecord', 'entryNotObject', 'file', 'fileMissing', 'suNote', 'title', 'retry', 'undo', 'reload', 'add', 'save', 'saveText', 'saving', 'template', 'import', 'keepEditing', 'discardReload', 'su', 'viaNone', 'show', 'hide']) {
       assert.ok(key in dictionary, key)
     }
   }
@@ -255,7 +334,7 @@ test('what the panel shows follows from the state in every state it can be in', 
     if (view.count) assert.equal(typeof say(view.count), 'string')
   }
   assert.deepEqual(viewOf(states.reading), {
-    status: 'loading', raw: false, busy: false, dirty: false, canAdd: false, canCopy: false, canReload: false, canSave: false, canSaveText: false,
+    status: 'loading', raw: false, busy: false, dirty: false, canTemplate: false, canImport: false, canAdd: false, canCopy: false, canReload: false, canSave: false, canSaveText: false,
     file: null, reason: null, loading: { key: 'loading', params: {} }, failure: null, notice: null, undo: false, undoMessage: null, count: null, dirtyMessage: null, jump: {},
   })
   // Reading again after a failure is possible only once something was shown.
@@ -270,6 +349,15 @@ test('what the panel shows follows from the state in every state it can be in', 
   assert.equal(viewOf(states.edited).canSave, true)
   assert.equal(viewOf(states.busy).canSave, false)
   assert.equal(viewOf(states.busy).canAdd, false)
+  // The template is offered whenever the page is not busy, even after the file itself could not be read.
+  assert.equal(viewOf(states.loaded).canTemplate, true)
+  assert.equal(viewOf(states.failed).canTemplate, true)
+  assert.equal(viewOf(states.reading).canTemplate, false)
+  assert.equal(viewOf(states.busy).canTemplate, false)
+  // Importing needs the form; the raw editor has nowhere to put a host.
+  assert.equal(viewOf(states.loaded).canImport, true)
+  assert.equal(viewOf(states.raw).canImport, false)
+  assert.equal(viewOf(states.busy).canImport, false)
   assert.equal(viewOf(states.added).canSave, false)
   const resolved = reduce(states.added, { type: 'edit', key: 'new-0', field: 'rootPassword', value: 'secret' })
   assert.equal(viewOf(resolved).canSave, true)
@@ -408,6 +496,59 @@ test('a host is copied with every setting of its host and a name that no other h
   assert.deepEqual(reduce(once, { type: 'copy', key: 'host-0', now }).drafts.map((host) => host.alias), [
     'n'.repeat(64), `${'n'.repeat(46)}-20261210-113322-2`, `${'n'.repeat(48)}-20261210-113322`,
   ])
+})
+
+test('a host file is read as the hosts to import, and a file that is not one says why', () => {
+  const hosts = { nas: VALID, vps: { ...ENTRY, via: 'nas' } }
+  const text = JSON.stringify({ _comment: 'not a host', hosts })
+  assert.deepEqual(importedOf(text), { ok: true, entries: [{ alias: 'nas', entry: VALID }, { alias: 'vps', entry: { ...ENTRY, via: 'nas' } }] })
+  // A byte order mark in front of the JSON is not part of it.
+  assert.deepEqual(importedOf(`\uFEFF${text}`), importedOf(text))
+  // A bare record is not a host file: the template shows the shape the Host reads.
+  assert.deepEqual(importedOf(JSON.stringify(hosts)), { ok: false, code: 'importNoHosts' })
+  for (const [bad, reason] of [
+    ['{"hosts": [', { ok: false, code: 'importNotJson' }],
+    ['[]', { ok: false, code: 'importNoHosts' }],
+    ['{"hosts": []}', { ok: false, code: 'importNoHosts' }],
+    ['{"hosts": {}}', { ok: false, code: 'importEmpty' }],
+    ['{"hosts": {"nas": "10.0.0.5"}}', { ok: false, code: 'importNotObject', name: 'nas' }],
+  ]) {
+    assert.deepEqual(importedOf(bad), reason)
+  }
+  // A file the Host could not be asked to save is not imported; anything that is not text is unreadable.
+  assert.deepEqual(importedOf('x'.repeat(1_048_577)), { ok: false, code: 'importTooLarge' })
+  assert.deepEqual(importedOf(null), { ok: false, code: 'importUnreadable' })
+})
+
+test('an import adds hosts and replaces the ones with the same alias, and waits for save', () => {
+  const loaded = showing([{ alias: 'nas', entry: VALID }, { alias: 'router', entry: ENTRY }])
+  // Problems were found for the hosts the file held; the replaced host's problem is no longer about it.
+  loaded.problems = [{ key: 'host-0', field: 'host', rule: 'required' }, { key: 'host-1', field: 'via', rule: 'via-missing', name: 'gone' }]
+  const imported = reduce(loaded, { type: 'import', entries: [
+    { alias: 'nas', entry: { ...VALID, host: '10.0.0.9' } },
+    { alias: 'vps', entry: ENTRY },
+  ] })
+  assert.deepEqual(imported.drafts.map((host) => host.alias), ['nas', 'router', 'vps'])
+  assert.deepEqual(entryOf(imported.drafts[0]), { ...VALID, host: '10.0.0.9' })
+  // The imported hosts take fresh keys, so their controls are drawn anew and can take the focus.
+  assert.deepEqual(imported.drafts.map((host) => host.key), ['new-0', 'host-1', 'new-1'])
+  assert.equal(imported.fresh, 2)
+  assert.deepEqual(imported.problems, [{ key: 'host-1', field: 'via', rule: 'via-missing', name: 'gone' }])
+  assert.deepEqual(imported.notice, { code: 'importedReplaced', level: 'status', auto: true, clearOn: 'action', count: 2, replaced: 1 })
+  assert.equal(viewOf(imported).dirty, true)
+  assert.equal(imported.focusKey, 'new-0')
+  assert.equal(imported.removed, null)
+  // Hosts that the form did not hold are added, and an import that replaces nothing says so.
+  const added = reduce(showing([]), { type: 'import', entries: [{ alias: 'nas', entry: VALID }] })
+  assert.deepEqual(added.drafts.map((host) => host.alias), ['nas'])
+  assert.deepEqual(added.notice, { code: 'imported', level: 'status', auto: true, clearOn: 'action', count: 1, replaced: 0 })
+  // A setting the form does not edit is kept, as it is for a host read from the file.
+  const custom = reduce(showing([]), { type: 'import', entries: [{ alias: 'nas', entry: { ...VALID, note: 'kept' } }] })
+  assert.deepEqual(entryOf(custom.drafts[0]), { ...VALID, note: 'kept' })
+  // The raw editor and a state with nothing to import stay as they were.
+  const raw = reduce(INITIAL, { type: 'loaded', snapshot: snapshotOf(null, { text: '{', error: 'not-json' }) })
+  assert.equal(reduce(raw, { type: 'import', entries: [{ alias: 'nas', entry: VALID }] }), raw)
+  assert.equal(reduce(loaded, { type: 'import', entries: [] }), loaded)
 })
 
 test('the form goes through reading, showing, saving and failing without keeping what it should not', () => {
