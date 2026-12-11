@@ -41,7 +41,14 @@ function context() {
     assert.equal(typeof dispose, 'function')
     return dispose
   }
-  ctx.locale = { register: (namespace, dictionaries) => { ctx.dictionaries.push({ namespace, dictionaries }); return () => {} } }
+  ctx.locale = {
+    register: (namespace, dictionaries) => { ctx.dictionaries.push({ namespace, dictionaries }); return () => {} },
+    // Reads the Chinese dictionary of the namespace at call time, the way the real binding does.
+    bind: (namespace) => (key, params) => {
+      const text = ctx.dictionaries.find((entry) => entry.namespace === namespace)?.dictionaries?.zh?.[key] ?? key
+      return params === undefined ? text : text.replace(/\{(\w+)\}/g, (match, name) => (name in params ? String(params[name]) : match))
+    },
+  }
   ctx.slots = {
     inject: (name, callback) => {
       ctx.injected.push(name)
@@ -67,7 +74,7 @@ test('the browser half registers under the package name and waits for the slots 
   assert.equal(typeof plugin.apply, 'function')
 })
 
-test('applying registers a dictionary for both languages and the editor under the package name', () => {
+test('applying registers a dictionary for both languages, the editor page and its sidebar entry', () => {
   const ctx = context()
   plugin.apply(ctx)
   assert.deepEqual(ctx.dictionaries.map(({ namespace }) => namespace), ['sshSession'])
@@ -83,14 +90,24 @@ test('applying registers a dictionary for both languages and the editor under th
     const placeholders = (value) => Object.keys(value.match(/\{(\w+)\}/g) ?? {}).sort()
     assert.deepEqual(placeholders(text), placeholders(en[key]), key)
   }
-  assert.deepEqual(ctx.injected, ['plugins.bundle.config'])
-  assert.equal(ctx.entries.length, 1)
-  assert.equal(ctx.entries[0].options.name, 'plugins.bundle.config')
-  assert.equal(ctx.entries[0].options.key, 'dsh-ssh-session')
-  assert.equal(ctx.entries[0].options.locale, 'sshSession')
-  assert.equal(typeof ctx.entries[0].component, 'function')
+  // The editor is a global panel in the central column, and the sidebar entry selects it by the same id.
+  assert.deepEqual(ctx.injected, ['main', 'sidebar.panellist'])
+  assert.equal(ctx.entries.length, 2)
+  const [page, entry] = ctx.entries
+  assert.equal(page.options.name, 'main')
+  assert.equal(page.options.key, 'ssh-hosts')
+  assert.equal(page.options.locale, 'sshSession')
+  assert.equal(typeof page.component, 'function')
+  assert.equal(entry.options.name, 'sidebar.panellist')
+  assert.equal(entry.options.id, 'ssh-hosts')
+  assert.equal(entry.options.order, 20)
+  assert.equal(entry.options.locale, 'sshSession')
+  // The row's label is projected in the reader's language, and the glyph is drawn at the size the row asks for.
+  assert.equal(typeof entry.options.label, 'function')
+  assert.equal(entry.options.label(), zh.title)
+  assert.equal(typeof entry.component, 'function')
   // The editor reaches the Host only through the face it is given.
-  const face = ctx.entries[0].options.inject()
+  const face = page.options.inject()
   assert.deepEqual(Object.keys(face).sort(), ['load', 'save', 'saveText'])
   for (const operation of Object.values(face)) assert.equal(typeof operation, 'function')
 })

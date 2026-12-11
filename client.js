@@ -1,12 +1,14 @@
 /**
- * dsh-ssh-session, browser half: the host-file editor on the plugin's page.
+ * dsh-ssh-session, browser half: the host-file editor, opened from the sidebar.
  *
- * The Plugins page renders this package's entry in its `plugins.bundle.config`
- * slot, so the editor sits on the dsh-ssh-session page between the plugin's
- * description and its component rows. It reads and writes the host file through
- * the routes the Host half registers (`lib/host-editor.js`). The rules of a host
- * entry are checked there, because sessions are opened under the same rules;
- * this file keeps the form and words the problems it is answered.
+ * The Web client renders the editor as a global panel in the shell's central
+ * column. The `sidebar.panellist` entry registered here adds one icon row to the
+ * sidebar, labelled SSH 主机 (SSH hosts), and selects the `main` panel registered
+ * under the same id — the entry point the Plugins and Automation tasks rows use.
+ * The editor reads and writes the host file through the routes the Host half
+ * registers (`lib/host-editor.js`). The rules of a host entry are checked there,
+ * because sessions are opened under the same rules; this file keeps the form and
+ * words the problems it is answered.
  *
  * The bundle is a plain script: no build step and no JSX. React comes from the
  * browser's module table, and nothing is imported from the DSH installation.
@@ -23,6 +25,10 @@ window.__ModuleLoader__.load({
 
     /** Locale namespace of the editor's dictionary. */
     const NS = 'sshSession'
+    /** The global panel id: the sidebar entry's id and the `main` slot key it selects. */
+    const PANEL_ID = 'ssh-hosts'
+    /** Where the row sits among the sidebar's panel rows, after Plugins (0) and Automation tasks (10). */
+    const PANEL_ORDER = 20
     /** The Host routes in browser-relative form: the same paths without their leading slash. */
     const HOSTS_ROUTE = 'api/ssh-session.hosts'
     const HOSTS_TEXT_ROUTE = 'api/ssh-session.hosts.text'
@@ -187,12 +193,16 @@ window.__ModuleLoader__.load({
 
     /** Class names carry a prefix, so they cannot meet those of the page; colors come from the theme's tokens. */
     const CSS = `
-.dsh-ssh-panel{font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary)}
-.dsh-ssh-panel>:not(:first-child):not(:empty):not(.dsh-ssh-head){margin-top:12px}
-.dsh-ssh-panel p{margin:0}
-.dsh-ssh-panel p:empty{display:none}
-.dsh-ssh-head{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
-.dsh-ssh-title{margin:0;font-size:14px;line-height:20px;font-weight:500}
+.dsh-ssh-page{display:flex;flex-direction:column;width:100%;height:100%;min-width:0;min-height:0;overflow:hidden;background:var(--dsw-alias-bg-base);font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary)}
+.dsh-ssh-pageScroll{flex:1 1 auto;min-height:0;overflow:auto;scrollbar-gutter:stable}
+.dsh-ssh-pageContent{max-width:960px;margin:0 auto;padding:0 clamp(24px,4vw,48px) 48px}
+.dsh-ssh-pageContent>:not(:first-child):not(:empty):not(.dsh-ssh-head){margin-top:12px}
+.dsh-ssh-pageContent p{margin:0}
+.dsh-ssh-pageContent p:empty{display:none}
+.dsh-ssh-head{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding-top:28px;margin-bottom:24px}
+/* macOS hiddenInset titlebar: the heading carries the frame's top clearance above its own inset. */
+[data-platform='darwin'] .dsh-ssh-head{padding-top:calc(28px + var(--dsh-frame-top-clearance,0px))}
+.dsh-ssh-title{margin:0;font-size:20px;line-height:28px;font-weight:500}
 .dsh-ssh-count{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
 .dsh-ssh-actions{display:inline-flex;flex:1 1 auto;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-left:auto}
 .dsh-ssh-file,.dsh-ssh-note{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
@@ -243,6 +253,7 @@ window.__ModuleLoader__.load({
 .dsh-ssh-button[data-variant='primary']:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover,var(--dsw-alias-brand-primary))}
 .dsh-ssh-button[data-variant='danger']:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-danger,var(--dsw-alias-bg-layer-2))}
 }
+@media (max-width:767px){.dsh-ssh-pageContent{padding-inline:20px;padding-bottom:32px}}
 `.trim()
 
     /** @param value - anything. @returns whether it is a plain object. */
@@ -678,7 +689,7 @@ window.__ModuleLoader__.load({
         problem ? h('p', { className: 'dsh-ssh-problem', id: problemId }, problem) : null)
     }
 
-    /** The editor on the plugin's page: the form, or the file as text when the form cannot show it. */
+    /** The editor page: the form, or the file as text when the form cannot show it. */
     function HostsEditor({ t, load, save, saveText }) {
       const [state, setState] = useState(INITIAL)
       const update = useCallback((action) => setState((previous) => reduce(previous, action)), [])
@@ -900,29 +911,33 @@ window.__ModuleLoader__.load({
       ].filter((part) => part !== null)
       const alertMessage = notice !== null && notice.level === 'alert' ? say(notice.message) : ''
 
-      return h('div', { className: 'dsh-ssh-panel' },
+      return h('div', { className: 'dsh-ssh-page' },
         h('style', null, CSS),
-        h('div', { className: 'dsh-ssh-head' },
-          h('h4', { className: 'dsh-ssh-title' }, t('title')),
-          view.count ? h('span', { className: 'dsh-ssh-count' }, say(view.count)) : null,
-          view.dirtyMessage ? h('span', { className: 'dsh-ssh-count' }, say(view.dirtyMessage)) : null,
-          h('div', { className: 'dsh-ssh-actions' },
-            view.canAdd ? h(Button, { onClick: () => update({ type: 'add' }) }, t('add')) : null,
-            view.canReload ? h(Button, { id: 'dsh-ssh-reload', onClick: () => (view.dirty ? update({ type: 'askReload' }) : reload()) }, t('reload')) : null,
-            status === 'ready' && !view.raw ? h(Button, { variant: 'primary', disabled: !view.canSave, onClick: submit }, busy ? t('saving') : t('save')) : null,
-            status === 'ready' && view.raw ? h(Button, { variant: 'primary', disabled: !view.canSaveText, onClick: submitText }, busy ? t('saving') : t('saveText')) : null,
-            status === 'failed' ? h(Button, { id: 'dsh-ssh-retry', onClick: reload }, t('retry')) : null)),
-        h('div', { className: 'dsh-ssh-notice', 'data-level': 'status', role: 'status' },
-          goodNews.length === 0 && !view.undo ? null : h('div', { className: 'dsh-ssh-noticeRow' },
-            ...goodNews.map((part, index) => h('span', { key: index, 'data-tone': part.tone }, part.text)),
-            view.undo ? h(Button, { id: 'dsh-ssh-undo', onClick: () => update({ type: 'undo' }) }, t('undo')) : null)),
-        h('div', { className: 'dsh-ssh-notice', 'data-level': 'alert', role: 'alert' },
-          alertMessage === '' ? null : h('div', { className: 'dsh-ssh-noticeRow' },
-            alertMessage,
-            // The safe answer comes first, in the page and for the keyboard.
-            notice.confirm ? h(Button, { id: 'dsh-ssh-keep', onClick: () => update({ type: 'resume' }) }, t('keepEditing')) : null,
-            notice.confirm ? h(Button, { variant: 'danger', onClick: reload }, t('discardReload')) : null)),
-        body)
+        // The panel is a page of its own in the shell's central column: a centred column that scrolls, headed
+        // like the other first-level pages.
+        h('div', { className: 'dsh-ssh-pageScroll' },
+          h('div', { className: 'dsh-ssh-pageContent' },
+            h('div', { className: 'dsh-ssh-head' },
+              h('h1', { className: 'dsh-ssh-title' }, t('title')),
+              view.count ? h('span', { className: 'dsh-ssh-count' }, say(view.count)) : null,
+              view.dirtyMessage ? h('span', { className: 'dsh-ssh-count' }, say(view.dirtyMessage)) : null,
+              h('div', { className: 'dsh-ssh-actions' },
+                view.canAdd ? h(Button, { onClick: () => update({ type: 'add' }) }, t('add')) : null,
+                view.canReload ? h(Button, { id: 'dsh-ssh-reload', onClick: () => (view.dirty ? update({ type: 'askReload' }) : reload()) }, t('reload')) : null,
+                status === 'ready' && !view.raw ? h(Button, { variant: 'primary', disabled: !view.canSave, onClick: submit }, busy ? t('saving') : t('save')) : null,
+                status === 'ready' && view.raw ? h(Button, { variant: 'primary', disabled: !view.canSaveText, onClick: submitText }, busy ? t('saving') : t('saveText')) : null,
+                status === 'failed' ? h(Button, { id: 'dsh-ssh-retry', onClick: reload }, t('retry')) : null)),
+            h('div', { className: 'dsh-ssh-notice', 'data-level': 'status', role: 'status' },
+              goodNews.length === 0 && !view.undo ? null : h('div', { className: 'dsh-ssh-noticeRow' },
+                ...goodNews.map((part, index) => h('span', { key: index, 'data-tone': part.tone }, part.text)),
+                view.undo ? h(Button, { id: 'dsh-ssh-undo', onClick: () => update({ type: 'undo' }) }, t('undo')) : null)),
+            h('div', { className: 'dsh-ssh-notice', 'data-level': 'alert', role: 'alert' },
+              alertMessage === '' ? null : h('div', { className: 'dsh-ssh-noticeRow' },
+                alertMessage,
+                // The safe answer comes first, in the page and for the keyboard.
+                notice.confirm ? h(Button, { id: 'dsh-ssh-keep', onClick: () => update({ type: 'resume' }) }, t('keepEditing')) : null,
+                notice.confirm ? h(Button, { variant: 'danger', onClick: reload }, t('discardReload')) : null)),
+            body)))
     }
 
     /** The sentence for a problem under a field. @param t - the translator. @param problem - the problem. @returns the sentence. */
@@ -930,27 +945,60 @@ window.__ModuleLoader__.load({
       return t(`problem.${problem.rule}`, { field: t(`field.${problem.field}`), name: problem.name ?? '' })
     }
 
+    /**
+     * The sidebar entry's glyph: a terminal window with a prompt, at the size the
+     * sidebar asks for. The row owns the accessible name and the selected state;
+     * the glyph only follows the row's color.
+     * @param props - the square edge the sidebar asks for.
+     * @returns the icon element.
+     */
+    function HostsPanelIcon({ size }) {
+      const edge = typeof size === 'number' ? size : 16
+      return h('svg', {
+        width: edge,
+        height: edge,
+        viewBox: '0 0 16 16',
+        fill: 'none',
+        'aria-hidden': 'true',
+        focusable: 'false',
+      },
+      h('rect', { x: 1.5, y: 2.75, width: 13, height: 10.5, rx: 2.25, stroke: 'currentColor', strokeWidth: 1.4 }),
+      h('path', { d: 'M4.6 6.4 6.4 8l-1.8 1.6', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round' }),
+      h('path', { d: 'M8.6 9.6h3', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round' }))
+    }
+
     return {
       /** The form's arithmetic, separate from React so it can be checked without a browser. */
       hostsEditor: { draftOf, entryOf, payloadOf, fingerprintOf, keyProblems, localProblemsOf, jumpOptions, copyName, messageOf, noticeOf, reduce, viewOf, INITIAL, call },
       inject: ['slots', 'locale'],
       /**
-       * Register the dictionary and the editor on the plugin's page.
+       * Register the dictionary, the editor as a global panel, and the sidebar
+       * entry that opens it.
        * @param ctx - the browser plugin's context.
        */
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'ssh-session: dictionaries')
+        // The sidebar projects a row's label whenever it renders, so the thunk follows the active language.
+        const label = ctx.locale.bind(NS)
         const face = {
           load: () => call(HOSTS_ROUTE),
           save: (submission) => call(HOSTS_ROUTE, submission),
           saveText: (submission) => call(HOSTS_TEXT_ROUTE, submission),
         }
-        ctx.effect(() => ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
-          name: 'plugins.bundle.config',
-          key: 'dsh-ssh-session',
+        // The editor is a global panel: the sidebar entry below selects this exact key in the central column.
+        ctx.effect(() => ctx.slots.inject('main', () => ctx.slots.register({
+          name: 'main',
+          key: PANEL_ID,
           locale: NS,
           inject: () => face,
-        }, HostsEditor)), 'ssh-session: host-file editor')
+        }, HostsEditor)), 'ssh-session: hosts page')
+        ctx.effect(() => ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+          name: 'sidebar.panellist',
+          id: PANEL_ID,
+          order: PANEL_ORDER,
+          locale: NS,
+          label: () => label('title'),
+        }, HostsPanelIcon)), 'ssh-session: sidebar entry')
       },
     }
   },
