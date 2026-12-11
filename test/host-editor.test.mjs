@@ -121,16 +121,16 @@ test('a table is checked by alias, by entry, and by the jump hosts between them'
   assert.deepEqual(tableProblems(table), [
     { index: 2, field: 'alias', rule: 'alias' },
     { index: 3, field: 'alias', rule: 'duplicate' },
-    { index: 0, field: 'via', rule: 'via-nested', name: 'jump' },
-    { index: 1, field: 'via', rule: 'via-nested', name: 'ok' },
+    { index: 0, field: 'via', rule: 'viaNested', name: 'jump' },
+    { index: 1, field: 'via', rule: 'viaNested', name: 'ok' },
     // Every field of an entry is reported, not only the first broken one.
     { index: 4, field: 'host', rule: 'required' },
     { index: 4, field: 'rootPassword', rule: 'required' },
     { index: 4, field: 'port', rule: 'port' },
     { index: 4, field: 'suPromptPattern', rule: 'regex' },
     { index: 5, field: 'rootUsername', rule: 'account' },
-    { index: 6, field: 'via', rule: 'via-self', name: 'self' },
-    { index: 7, field: 'via', rule: 'via-missing', name: 'nowhere' },
+    { index: 6, field: 'via', rule: 'viaSelf', name: 'self' },
+    { index: 7, field: 'via', rule: 'viaMissing', name: 'nowhere' },
     { index: 8, field: 'entry', rule: 'object' },
   ])
   // A jump host named with a value that is not text is reported as a field problem only.

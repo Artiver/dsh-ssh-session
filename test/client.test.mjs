@@ -8,6 +8,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { tableProblems } from '../lib/host-editor.js'
 
 /** The registrations the browser's module loader receives. */
 const registrations = []
@@ -181,6 +182,20 @@ test('the template is written where the system save dialog says, and a cancel wr
 test('every rule the Host reports and every field it names has a sentence in both languages', () => {
   const rules = ['required', 'port', 'account', 'regex', 'alias', 'duplicate', 'viaSelf', 'viaMissing', 'viaNested', 'rootPassword', 'object']
   const fields = ['alias', 'host', 'port', 'username', 'password', 'rootUsername', 'rootPassword', 'via', 'suPromptPattern', 'entry']
+  // The rules are collected from the Host's own check of a table that breaks every rule but the form's own,
+  // so a rule the Host spells differently from its sentence cannot slip by.
+  const entry = (extra) => ({ host: '10.0.0.5', username: 'u', password: 'p', ...extra })
+  const broken = tableProblems([
+    { alias: 'bad name', entry: entry({}) },
+    { alias: 'ok', entry: entry({ via: 'jump' }) },
+    { alias: 'jump', entry: entry({ via: 'ok' }) },
+    { alias: 'ok', entry: entry({}) },
+    { alias: 'self', entry: entry({ via: 'self' }) },
+    { alias: 'dangling', entry: entry({ via: 'nowhere' }) },
+    { alias: 'missing', entry: { host: '', username: 'u', password: 'p', port: 70000, rootUsername: '1; rm', suPromptPattern: '(' } },
+    { alias: 'text', entry: 'not an object' },
+  ])
+  assert.deepEqual([...new Set(broken.map(({ rule }) => rule))].sort(), rules.filter((rule) => rule !== 'rootPassword').sort())
   for (const dictionary of Object.values(dictionaries)) {
     for (const rule of rules) assert.ok(`problem.${rule}` in dictionary, `problem.${rule}`)
     for (const field of fields) assert.ok(`field.${field}` in dictionary, `field.${field}`)
@@ -377,9 +392,9 @@ test('what the panel shows follows from the state in every state it can be in', 
 })
 
 test('a problem stays under its host and leaves the field that was corrected', () => {
-  const snapshot = { hosts: [{ alias: 'nas', entry: VALID }, { alias: 'box', entry: { ...VALID, via: 'nas', note: 1 } }], problems: [{ index: 1, field: 'via', rule: 'via-nested', name: 'nas' }] }
+  const snapshot = { hosts: [{ alias: 'nas', entry: VALID }, { alias: 'box', entry: { ...VALID, via: 'nas', note: 1 } }], problems: [{ index: 1, field: 'via', rule: 'viaNested', name: 'nas' }] }
   const loaded = reduce(INITIAL, { type: 'loaded', snapshot })
-  assert.deepEqual(loaded.problems, [{ key: 'host-1', field: 'via', rule: 'via-nested', name: 'nas' }])
+  assert.deepEqual(loaded.problems, [{ key: 'host-1', field: 'via', rule: 'viaNested', name: 'nas' }])
   assert.equal(viewOf(loaded).dirty, false)
   // A refused table lists every problem; they replace the ones shown before, and the first gets the focus.
   const refused = reduce(loaded, {
@@ -416,7 +431,7 @@ test('a host that asks for su without a root password is a problem only the form
   assert.equal(added.drafts[0].su, true)
   assert.equal(added.drafts[0].alias, '')
   assert.equal(added.drafts[0].key, 'new-0')
-  assert.equal(added.focusKey, 'new-0')
+  assert.deepEqual(added.focus, { id: 'dsh-ssh-new-0-alias', serial: 1 })
   assert.equal(reduce(added, { type: 'add' }).drafts[1].key, 'new-1')
   assert.equal(localProblemsOf(added.drafts).length, 1)
 })
@@ -441,7 +456,8 @@ test('a removed host can be put back until the file is saved', () => {
   assert.equal(reduce(removed, { type: 'remove', key: 'host-2' }).notice.name, 'vps')
   const undone = reduce(removed, { type: 'undo' })
   assert.deepEqual(undone.drafts.map((host) => host.alias), ['nas', 'box', 'vps'])
-  assert.equal(undone.focusKey, 'host-1')
+  // The card of the host is back, and its alias takes the focus the way back held.
+  assert.deepEqual(undone.focus, { id: 'dsh-ssh-host-1-alias', serial: 2 })
   assert.equal(undone.notice, null)
   assert.equal(viewOf(undone).dirty, false)
   // Adding a host, or saving, ends the way back.
@@ -485,13 +501,13 @@ test('a host is copied with every setting of its host and a name that no other h
   assert.equal(viewOf(copied).dirty, true)
   assert.equal(viewOf(copied).canSave, true)
   // The copy is the host whose name is edited next, and the message says what it was called.
-  assert.equal(copied.focusKey, 'new-0')
+  assert.deepEqual(copied.focus, { id: 'dsh-ssh-new-0-alias', serial: 1 })
   assert.deepEqual(copied.notice, { code: 'copied', level: 'status', auto: true, clearOn: 'edit', name: 'nas-20261210-113322' })
   assert.deepEqual(viewOf(copied).notice.message, { key: 'copied', params: { name: 'nas-20261210-113322' } })
   // A copy of the copy, made in the same second, does not take the name of the first.
   const again = reduce(copied, { type: 'copy', key: 'new-0', now })
   assert.deepEqual(again.drafts.map((host) => host.alias), ['nas', 'nas-20261210-113322', 'nas-20261210-113322-2', 'vps'])
-  assert.equal(again.focusKey, 'new-1')
+  assert.deepEqual(again.focus, { id: 'dsh-ssh-new-1-alias', serial: 2 })
   // A host that is not in the form is not copied.
   assert.equal(reduce(loaded, { type: 'copy', key: 'none', now }), loaded)
   // Copying ends the way back to a removed host, as adding does.
@@ -556,7 +572,7 @@ test('the hosts the form shows are written as the host file, with the keys the f
 test('an import adds hosts and replaces the ones with the same alias, and waits for save', () => {
   const loaded = showing([{ alias: 'nas', entry: VALID }, { alias: 'router', entry: ENTRY }])
   // Problems were found for the hosts the file held; the replaced host's problem is no longer about it.
-  loaded.problems = [{ key: 'host-0', field: 'host', rule: 'required' }, { key: 'host-1', field: 'via', rule: 'via-missing', name: 'gone' }]
+  loaded.problems = [{ key: 'host-0', field: 'host', rule: 'required' }, { key: 'host-1', field: 'via', rule: 'viaMissing', name: 'gone' }]
   const imported = reduce(loaded, { type: 'import', entries: [
     { alias: 'nas', entry: { ...VALID, host: '10.0.0.9' } },
     { alias: 'vps', entry: ENTRY },
@@ -566,10 +582,10 @@ test('an import adds hosts and replaces the ones with the same alias, and waits 
   // The imported hosts take fresh keys, so their controls are drawn anew and can take the focus.
   assert.deepEqual(imported.drafts.map((host) => host.key), ['new-0', 'host-1', 'new-1'])
   assert.equal(imported.fresh, 2)
-  assert.deepEqual(imported.problems, [{ key: 'host-1', field: 'via', rule: 'via-missing', name: 'gone' }])
+  assert.deepEqual(imported.problems, [{ key: 'host-1', field: 'via', rule: 'viaMissing', name: 'gone' }])
   assert.deepEqual(imported.notice, { code: 'importedReplaced', level: 'status', auto: true, clearOn: 'action', count: 2, replaced: 1 })
   assert.equal(viewOf(imported).dirty, true)
-  assert.equal(imported.focusKey, 'new-0')
+  assert.deepEqual(imported.focus, { id: 'dsh-ssh-new-0-alias', serial: 1 })
   assert.equal(imported.removed, null)
   // Hosts that the form did not hold are added, and an import that replaces nothing says so.
   const added = reduce(showing([]), { type: 'import', entries: [{ alias: 'nas', entry: VALID }] })

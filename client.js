@@ -578,7 +578,7 @@ window.__ModuleLoader__.load({
     const noticeOf = (code, extra = {}) => ({ code, ...NOTICES[code], ...extra })
 
     /** The state the editor starts from, and returns to while it reads the file. */
-    const INITIAL = { status: 'loading', snapshot: null, drafts: [], baseline: '', problems: [], rawText: '', notice: null, busy: false, fresh: 0, shown: {}, focusKey: null, removed: null, focus: null, serial: 0 }
+    const INITIAL = { status: 'loading', snapshot: null, drafts: [], baseline: '', problems: [], rawText: '', notice: null, busy: false, fresh: 0, shown: {}, removed: null, focus: null, serial: 0 }
 
     /**
      * The state that asks for the focus to be on one control of the page, the
@@ -682,11 +682,12 @@ window.__ModuleLoader__.load({
           if (state.removed === null) return state
           const drafts = [...state.drafts]
           drafts.splice(Math.min(state.removed.index, drafts.length), 0, state.removed.draft)
-          return { ...state, drafts, removed: null, notice: null, focusKey: state.removed.draft.key }
+          // The card is drawn again, so its alias is the control to focus.
+          return focusOn({ ...state, drafts, removed: null, notice: null }, idOf(state.removed.draft.key, 'alias'))
         }
         case 'add': {
           const blank = { ...blankDraft(), key: `new-${state.fresh}`, alias: '' }
-          return { ...state, fresh: state.fresh + 1, drafts: [...state.drafts, blank], notice: null, removed: null, focusKey: blank.key }
+          return focusOn({ ...state, fresh: state.fresh + 1, drafts: [...state.drafts, blank], notice: null, removed: null }, idOf(blank.key, 'alias'))
         }
         case 'import': {
           // Only a form can take imported hosts; the raw editor shows a file the form cannot.
@@ -712,15 +713,15 @@ window.__ModuleLoader__.load({
             const previous = state.drafts.find((draft) => draft.key === problem.key)
             return previous === undefined || !importedAliases.has(previous.alias.trim())
           })
-          return {
+          // The imported hosts take fresh keys, so their cards are drawn anew; the first of them gets the focus.
+          return focusOn({
             ...state,
             fresh: state.fresh + imported.length,
             drafts,
             problems,
             removed: null,
-            focusKey: imported[0].key,
             notice: noticeOf(replaced === 0 ? 'imported' : 'importedReplaced', { count: imported.length, replaced }),
-          }
+          }, idOf(imported[0].key, 'alias'))
         }
         case 'copy': {
           const index = state.drafts.findIndex((draft) => draft.key === action.key)
@@ -730,14 +731,14 @@ window.__ModuleLoader__.load({
           const copy = { ...state.drafts[index], key, alias: copyName(state.drafts[index].alias, action.now, state.drafts.map((draft) => draft.alias)) }
           const drafts = [...state.drafts]
           drafts.splice(index + 1, 0, copy)
-          return {
+          // The copy is the host whose name is edited next.
+          return focusOn({
             ...state,
             fresh: state.fresh + 1,
             drafts,
             notice: noticeOf('copied', { name: copy.alias }),
             removed: null,
-            focusKey: key,
-          }
+          }, idOf(key, 'alias'))
         }
         case 'show': return { ...state, shown: { ...state.shown, [action.id]: !state.shown[action.id] } }
         // Typing is a change in the form, in the raw editor as much as in a field.
@@ -915,7 +916,7 @@ window.__ModuleLoader__.load({
       const [state, setState] = useState(INITIAL)
       const update = useCallback((action) => setState((previous) => reduce(previous, action)), [])
       const view = viewOf(state)
-      const { status, snapshot, drafts, problems, rawText, busy, shown, focusKey } = state
+      const { status, snapshot, drafts, problems, rawText, busy, shown } = state
       const say = (message) => (message === null || message === undefined ? '' : t(message.key, message.params))
       // The file picker is hidden; the Import button opens it, so the panel's buttons look alike.
       const fileInput = useRef(null)
@@ -940,7 +941,8 @@ window.__ModuleLoader__.load({
       }, [state.notice, update])
 
       // The focus follows what happened: the first problem of a refused table, the way back after a host was
-      // removed, or the control to answer a question with.
+      // removed, the alias of a host that was added, copied, imported or put back, or the control to answer a
+      // question with.
       useEffect(() => {
         const target = state.focus
         if (target === null) return undefined
@@ -1082,7 +1084,6 @@ window.__ModuleLoader__.load({
           inputMode,
           autoComplete: secret ? 'new-password' : 'off',
           spellCheck: false,
-          autoFocus: field === 'alias' && draft.key === focusKey,
           'data-invalid': problem ? 'true' : undefined,
           'data-narrow': narrow ? 'true' : undefined,
           'aria-invalid': problem ? 'true' : undefined,

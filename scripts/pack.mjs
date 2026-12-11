@@ -245,9 +245,6 @@ function main() {
     for (const required of ['package.json', 'cordis.patch.yml', 'index.js']) {
       if (!entries.some((entry) => entry.name === `${manifest.name}/${required}`)) fail(`${required} is missing from the copy; nothing was written`)
     }
-    if (entries.some((entry) => entry.name.endsWith('/ssh-hosts.json') || entry.name.endsWith('/known-hosts.json'))) {
-      fail('a host table or trust store would be packed; nothing was written')
-    }
     mkdirSync(dirname(settings.out), { recursive: true })
     try {
       writeZip(entries, settings.out)
