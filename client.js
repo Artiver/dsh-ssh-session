@@ -300,6 +300,16 @@ window.__ModuleLoader__.load({
     /** @param value - anything. @returns whether it is a plain object. */
     const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
 
+    /** @param text - JSON text. @returns the parsed value, or undefined when the text is not JSON. */
+    function parseJson(text) {
+      try {
+        // A byte order mark, which some Windows editors put in front of UTF-8, is not part of the JSON.
+        return JSON.parse(text.replace(/^\uFEFF/, ''))
+      } catch {
+        return undefined
+      }
+    }
+
     /**
      * The form's copy of one host entry. Every field is text, and a blank field
      * means the entry leaves that setting out.
@@ -344,13 +354,8 @@ window.__ModuleLoader__.load({
     function importedOf(text) {
       if (typeof text !== 'string') return { ok: false, code: 'importUnreadable' }
       if (new TextEncoder().encode(text).length > MAX_IMPORT_BYTES) return { ok: false, code: 'importTooLarge' }
-      let parsed
-      try {
-        // A byte order mark, which some Windows editors put in front of UTF-8, is not part of the JSON.
-        parsed = JSON.parse(text.replace(/^\uFEFF/, ''))
-      } catch {
-        return { ok: false, code: 'importNotJson' }
-      }
+      const parsed = parseJson(text)
+      if (parsed === undefined) return { ok: false, code: 'importNotJson' }
       if (!isRecord(parsed) || !isRecord(parsed.hosts)) return { ok: false, code: 'importNoHosts' }
       const entries = []
       for (const [alias, entry] of Object.entries(parsed.hosts)) {
@@ -422,15 +427,9 @@ window.__ModuleLoader__.load({
       const aliases = drafts.map((draft) => draft.alias.trim())
       if (aliases.some((alias) => alias === '') || new Set(aliases).size !== aliases.length) return null
       let document = {}
-      if (typeof snapshot?.text === 'string') {
-        try {
-          // A byte order mark, which some Windows editors put in front of UTF-8, is not part of the JSON.
-          const parsed = JSON.parse(snapshot.text.replace(/^\uFEFF/, ''))
-          if (isRecord(parsed)) document = parsed
-        } catch {
-          // The form shows a file that is JSON; anything else is exported as a new document.
-        }
-      }
+      // The form shows a file that is JSON; anything else is exported as a new document.
+      const parsed = typeof snapshot?.text === 'string' ? parseJson(snapshot.text) : undefined
+      if (isRecord(parsed)) document = parsed
       const hosts = {}
       drafts.forEach((draft, index) => setKey(hosts, aliases[index], entryOf(draft)))
       document.hosts = hosts
@@ -645,15 +644,13 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * The notice to keep after the person did something. A message about the
+     * The notice to keep after the person typed in the form. A message about the
      * file, the connection, or a removed host outlives the next keystroke; one
-     * about a completed save, a count of problems, or a question does not. Any
-     * other action than a keystroke starts a new chapter, so it clears the rest.
+     * about a completed save, a count of problems, or a question does not.
      * @param notice - the notice shown before.
-     * @param kind - `edit` for a change in the form, `action` for anything else.
      * @returns the notice to keep showing, or null.
      */
-    const noticeAfter = (notice, kind) => notice === null || notice.clearOn === 'edit' || kind === 'action' ? null : notice
+    const noticeAfterEdit = (notice) => notice === null || notice.clearOn === 'edit' ? null : notice
 
     /** Apply one action to the editor's state. @param state - the current state. @param action - what happened. @returns the next state. */
     function reduce(state, action) {
@@ -665,7 +662,7 @@ window.__ModuleLoader__.load({
           const drafts = state.drafts.map((draft) => draft.key === action.key ? { ...draft, [action.field]: action.value } : draft)
           // A field that was changed is no longer known to be wrong.
           const problems = state.problems.filter((problem) => !(problem.key === action.key && problem.field === action.field))
-          return { ...state, drafts, problems, notice: noticeAfter(state.notice, 'edit') }
+          return { ...state, drafts, problems, notice: noticeAfterEdit(state.notice) }
         }
         case 'remove': {
           const index = state.drafts.findIndex((draft) => draft.key === action.key)
@@ -678,7 +675,7 @@ window.__ModuleLoader__.load({
             drafts: state.drafts.filter((other) => other.key !== action.key),
             problems: state.problems.filter((problem) => problem.key !== action.key),
             removed: { draft, index },
-            notice: noticeAfter(state.notice, 'action') ?? noticeOf('removed', { name: draft.alias.trim() }),
+            notice: noticeOf('removed', { name: draft.alias.trim() }),
           }, 'dsh-ssh-undo')
         }
         case 'undo': {
@@ -689,7 +686,7 @@ window.__ModuleLoader__.load({
         }
         case 'add': {
           const blank = { ...blankDraft(), key: `new-${state.fresh}`, alias: '' }
-          return { ...state, fresh: state.fresh + 1, drafts: [...state.drafts, blank], notice: noticeAfter(state.notice, 'action'), removed: null, focusKey: blank.key }
+          return { ...state, fresh: state.fresh + 1, drafts: [...state.drafts, blank], notice: null, removed: null, focusKey: blank.key }
         }
         case 'import': {
           // Only a form can take imported hosts; the raw editor shows a file the form cannot.
@@ -737,19 +734,19 @@ window.__ModuleLoader__.load({
             ...state,
             fresh: state.fresh + 1,
             drafts,
-            notice: noticeAfter(state.notice, 'action') ?? noticeOf('copied', { name: copy.alias }),
+            notice: noticeOf('copied', { name: copy.alias }),
             removed: null,
             focusKey: key,
           }
         }
         case 'show': return { ...state, shown: { ...state.shown, [action.id]: !state.shown[action.id] } }
         // Typing is a change in the form, in the raw editor as much as in a field.
-        case 'text': return { ...state, rawText: action.text, notice: noticeAfter(state.notice, 'edit') }
+        case 'text': return { ...state, rawText: action.text, notice: noticeAfterEdit(state.notice) }
         // Reloading a form with unsaved changes asks first; the safe answer gets the focus.
         case 'askReload': return state.status !== 'ready' ? state : focusOn({ ...state, notice: noticeOf('confirmReload') }, 'dsh-ssh-keep')
         // The question was answered with "keep editing": the focus returns to the control that asked.
         case 'resume': return focusOn({ ...state, notice: null }, 'dsh-ssh-reload')
-        case 'busy': return { ...state, busy: action.busy, notice: action.busy ? noticeAfter(state.notice, 'action') : state.notice }
+        case 'busy': return { ...state, busy: action.busy, notice: action.busy ? null : state.notice }
         case 'saved': return loaded(action.snapshot, noticeOf('saved'))
         case 'refused': return refused(state, action.answer)
         case 'notice': return { ...state, notice: action.notice }
@@ -832,6 +829,8 @@ window.__ModuleLoader__.load({
 
     /** The id of a field's control in the page. @param key - the form's key of a host. @param field - the field's name. */
     const idOf = (key, field) => `dsh-ssh-${key}-${field}`
+    /** The id of the sentence under a field's control, which the control names for a screen reader. */
+    const problemIdOf = (key, field) => `${idOf(key, field)}-problem`
 
     /**
      * Write a text file where the system's save dialog says, which is what the
@@ -975,15 +974,32 @@ window.__ModuleLoader__.load({
           () => update({ type: 'failed', failure: { ok: false, code: 'network' }, focus }),
         )
       }
-      const submit = async () => {
+      /** Send a write to the Host, then show the file it answers with or its refusal. */
+      const writeToHost = async (request) => {
         update({ type: 'busy', busy: true })
-        const answer = await save({ revision: snapshot.revision, ...payloadOf(drafts) }).catch(() => ({ ok: false, code: 'network' }))
+        const answer = await request.catch(() => ({ ok: false, code: 'network' }))
         update(answer.ok ? { type: 'saved', snapshot: answer.value } : { type: 'refused', answer })
       }
-      const submitText = async () => {
-        update({ type: 'busy', busy: true })
-        const answer = await saveText({ revision: snapshot.revision, text: rawText }).catch(() => ({ ok: false, code: 'network' }))
-        update(answer.ok ? { type: 'saved', snapshot: answer.value } : { type: 'refused', answer })
+      /**
+       * Offer a file through the system's save dialog, while the panel is busy.
+       * A refused write is reported here; a cancelled dialog says nothing.
+       * @param filename - the name the dialog offers.
+       * @param text - the file's content.
+       * @param failed - the message of a refused write.
+       * @returns the name of the file written, or undefined when nothing was written.
+       */
+      const saveTo = async (filename, text, failed) => {
+        let saved
+        try {
+          saved = await saveAs(filename, text)
+        } catch (error) {
+          update({ type: 'busy', busy: false })
+          update({ type: 'notice', notice: noticeOf(failed, { detail: error?.name ?? 'write error' }) })
+          return undefined
+        }
+        update({ type: 'busy', busy: false })
+        // A cancelled dialog is the person's choice, so it says nothing.
+        return saved.status === 'cancelled' ? undefined : saved.name ?? filename
       }
       /** Save the example host file the plugin ships through the system's save dialog. */
       const downloadTemplate = async () => {
@@ -999,18 +1015,8 @@ window.__ModuleLoader__.load({
           update({ type: 'refused', answer: { ok: false, code: 'unreadable' } })
           return
         }
-        let saved
-        try {
-          saved = await saveAs(filename, text)
-        } catch (error) {
-          update({ type: 'busy', busy: false })
-          update({ type: 'notice', notice: noticeOf('templateSaveFailed', { detail: error?.name ?? 'write error' }) })
-          return
-        }
-        update({ type: 'busy', busy: false })
-        // A cancelled dialog is the person's choice, so it says nothing.
-        if (saved.status === 'cancelled') return
-        update({ type: 'notice', notice: noticeOf('templateSaved', { name: saved.name ?? filename }) })
+        const name = await saveTo(filename, text, 'templateSaveFailed')
+        if (name !== undefined) update({ type: 'notice', notice: noticeOf('templateSaved', { name }) })
       }
       /** Export the hosts the form shows as a host file, through the system's save dialog. */
       const exportHosts = async () => {
@@ -1021,18 +1027,8 @@ window.__ModuleLoader__.load({
           return
         }
         update({ type: 'busy', busy: true })
-        let saved
-        try {
-          saved = await saveAs(EXPORT_FILENAME, text)
-        } catch (error) {
-          update({ type: 'busy', busy: false })
-          update({ type: 'notice', notice: noticeOf('exportSaveFailed', { detail: error?.name ?? 'write error' }) })
-          return
-        }
-        update({ type: 'busy', busy: false })
-        // A cancelled dialog is the person's choice, so it says nothing.
-        if (saved.status === 'cancelled') return
-        update({ type: 'notice', notice: noticeOf('exported', { count: drafts.length, name: saved.name ?? EXPORT_FILENAME }) })
+        const name = await saveTo(EXPORT_FILENAME, text, 'exportSaveFailed')
+        if (name !== undefined) update({ type: 'notice', notice: noticeOf('exported', { count: drafts.length, name }) })
       }
       /** Import the hosts of a JSON file the person chooses into the form; saving writes them to the file. */
       const importFile = async (event) => {
@@ -1073,6 +1069,7 @@ window.__ModuleLoader__.load({
        */
       const input = (draft, field, { secret = false, required = false, narrow = false, placeholder = '', inputMode } = {}) => {
         const id = idOf(draft.key, field)
+        const problemId = problemIdOf(draft.key, field)
         const problem = problemIn(draft.key, field)
         const revealed = shown[id] === true
         const label = t(`field.${field}`)
@@ -1090,11 +1087,11 @@ window.__ModuleLoader__.load({
           'data-narrow': narrow ? 'true' : undefined,
           'aria-invalid': problem ? 'true' : undefined,
           'aria-required': required ? 'true' : undefined,
-          'aria-describedby': problem ? `${id}-problem` : undefined,
+          'aria-describedby': problem ? problemId : undefined,
           disabled: busy,
           onChange: (event) => update({ type: 'edit', key: draft.key, field, value: event.target.value }),
         })
-        return h(Field, { id, label, required, problemId: `${id}-problem`, problem: problem ? textOfProblem(t, problem) : null },
+        return h(Field, { id, label, required, problemId, problem: problem ? textOfProblem(t, problem) : null },
           // The way to see a secret sits inside its field, so that the field lines up with the others.
           secret ? h('div', { className: 'dsh-ssh-secret' }, control, h('button', {
             type: 'button',
@@ -1109,6 +1106,7 @@ window.__ModuleLoader__.load({
       /** One host of the list. */
       const host = (draft) => {
         const viaId = idOf(draft.key, 'via')
+        const viaProblemId = problemIdOf(draft.key, 'via')
         const viaProblem = problemIn(draft.key, 'via')
         const aliasId = idOf(draft.key, 'alias')
         const options = view.jump[draft.key] ?? []
@@ -1145,18 +1143,18 @@ window.__ModuleLoader__.load({
               h('input', {
                 type: 'checkbox',
                 checked: draft.su,
-                'aria-describedby': hiddenRoot.length === 0 ? undefined : hiddenRoot.map((problem) => `dsh-ssh-${draft.key}-${problem.field}-problem`).join(' '),
+                'aria-describedby': hiddenRoot.length === 0 ? undefined : hiddenRoot.map((problem) => problemIdOf(draft.key, problem.field)).join(' '),
                 disabled: busy,
                 onChange: () => update({ type: 'edit', key: draft.key, field: 'su', value: !draft.su }),
               }),
               t('su')),
-            ...hiddenRoot.map((problem) => h('p', { key: problem.field, id: `dsh-ssh-${draft.key}-${problem.field}-problem`, className: 'dsh-ssh-problem' }, textOfProblem(t, problem))),
+            ...hiddenRoot.map((problem) => h('p', { key: problem.field, id: problemIdOf(draft.key, problem.field), className: 'dsh-ssh-problem' }, textOfProblem(t, problem))),
             draft.su ? h('div', { className: 'dsh-ssh-grid' },
               input(draft, 'rootUsername', { placeholder: t('rootUsernamePlaceholder') }),
               input(draft, 'rootPassword', { required: true, secret: true })) : null,
             // How the connection reaches the host, and how the su prompt is told apart.
             h('div', { className: 'dsh-ssh-grid' },
-              h(Field, { id: viaId, label: t('field.via'), problemId: `${viaId}-problem`, problem: viaProblem ? textOfProblem(t, viaProblem) : null },
+              h(Field, { id: viaId, label: t('field.via'), problemId: viaProblemId, problem: viaProblem ? textOfProblem(t, viaProblem) : null },
                 h('div', { className: 'dsh-ssh-select' },
                   h('select', {
                     id: viaId,
@@ -1164,7 +1162,7 @@ window.__ModuleLoader__.load({
                     value: draft.via.trim(),
                     'data-invalid': viaProblem ? 'true' : undefined,
                     'aria-invalid': viaProblem ? 'true' : undefined,
-                    'aria-describedby': viaProblem ? `${viaId}-problem` : undefined,
+                    'aria-describedby': viaProblem ? viaProblemId : undefined,
                     disabled: busy,
                     onChange: (event) => update({ type: 'edit', key: draft.key, field: 'via', value: event.target.value }),
                   }, [
@@ -1235,8 +1233,8 @@ window.__ModuleLoader__.load({
                 view.canExport ? h(Button, { id: 'dsh-ssh-export', disabled: busy, onClick: exportHosts }, t('export')) : null,
                 view.canAdd ? h(Button, { onClick: () => update({ type: 'add' }) }, t('add')) : null,
                 view.canReload ? h(Button, { id: 'dsh-ssh-reload', onClick: () => (view.dirty ? update({ type: 'askReload' }) : reload()) }, t('reload')) : null,
-                status === 'ready' && !view.raw ? h(Button, { variant: 'primary', disabled: !view.canSave, onClick: submit }, busy ? t('saving') : t('save')) : null,
-                status === 'ready' && view.raw ? h(Button, { variant: 'primary', disabled: !view.canSaveText, onClick: submitText }, busy ? t('saving') : t('saveText')) : null,
+                status === 'ready' && !view.raw ? h(Button, { variant: 'primary', disabled: !view.canSave, onClick: () => writeToHost(save({ revision: snapshot.revision, ...payloadOf(drafts) })) }, busy ? t('saving') : t('save')) : null,
+                status === 'ready' && view.raw ? h(Button, { variant: 'primary', disabled: !view.canSaveText, onClick: () => writeToHost(saveText({ revision: snapshot.revision, text: rawText })) }, busy ? t('saving') : t('saveText')) : null,
                 status === 'failed' ? h(Button, { id: 'dsh-ssh-retry', onClick: reload }, t('retry')) : null)),
             h('div', { className: 'dsh-ssh-notice', 'data-level': 'status', role: 'status' },
               goodNews.length === 0 && !view.undo ? null : h('div', { className: 'dsh-ssh-noticeRow' },
