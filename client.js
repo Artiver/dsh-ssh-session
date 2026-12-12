@@ -1,0 +1,1548 @@
+/**
+ * dsh-ssh-session, browser half: the host-file editor, opened from the sidebar.
+ *
+ * The Web client renders the editor as a global panel in the shell's central
+ * column. The `sidebar.panellist` entry registered here adds one icon row to the
+ * sidebar, labelled SSH 主机 (SSH hosts), and selects the `main` panel registered
+ * under the same id — the entry point the Plugins and Automation tasks rows use.
+ * The editor reads and writes the host file through the routes the Host half
+ * registers (`lib/host-editor.js`). It also downloads the example host file as a
+ * template, reads the hosts of a JSON file the person chooses, and exports the
+ * hosts it shows as a host file. The rules of a host entry are checked there,
+ * because sessions are opened under the same rules; this file keeps the form and
+ * words the problems it is answered.
+ *
+ * The bundle is a plain script: no build step and no JSX. React comes from the
+ * browser's module table, and nothing is imported from the DSH installation.
+ * What the panel shows is decided without React (`reduce` and `viewOf`), so it
+ * can be checked without a browser; the component at the end only draws it.
+ */
+
+window.__ModuleLoader__.load({
+  id: 'dsh-ssh-session',
+  factory(require) {
+    const React = require('react')
+    const h = React.createElement
+    const { useCallback, useEffect, useRef, useState } = React
+
+    /** Locale namespace of the editor's dictionary. */
+    const NS = 'sshSession'
+    /** The global panel id: the sidebar entry's id and the `main` slot key it selects. */
+    const PANEL_ID = 'ssh-hosts'
+    /** Where the row sits among the sidebar's panel rows, after Plugins (0) and Automation tasks (10). */
+    const PANEL_ORDER = 20
+    /** The Host routes in browser-relative form: the same paths without their leading slash. */
+    const HOSTS_ROUTE = 'api/ssh-session.hosts'
+    const HOSTS_TEXT_ROUTE = 'api/ssh-session.hosts.text'
+    const HOSTS_TEMPLATE_ROUTE = 'api/ssh-session.hosts.template'
+    /** How long the panel waits for an answer before it reports that DSH cannot be reached. */
+    const CALL_TIMEOUT_MS = 30_000
+    /** The most one imported file may carry: what the Host accepts for a table, so it could be saved. */
+    const MAX_IMPORT_BYTES = 1_048_576
+    /** The name the browser offers an exported host file under; it is the name the Host reads. */
+    const EXPORT_FILENAME = 'ssh-hosts.json'
+    /** Keys of a host entry the form edits. Any other key of an entry is written back as the file holds it. */
+    const EDITED = ['host', 'port', 'username', 'password', 'rootUsername', 'rootPassword', 'via', 'suPromptPattern']
+    /** Why a file is shown as text instead of as a form. */
+    const RAW_REASONS = { 'not-json': 'notJson', 'no-hosts-record': 'noHostsRecord', 'entry-not-object': 'entryNotObject' }
+    /** The package name of this plugin: the detail page the data cleanup belongs to. */
+    const PLUGIN_PACKAGE = 'dsh-ssh-session'
+    /** The Host routes that describe and delete the data directory, in browser-relative form. */
+    const DATA_ROUTE = 'api/ssh-session.data'
+    const DATA_DELETE_ROUTE = 'api/ssh-session.data.delete'
+
+    const zh = {
+      title: 'SSH 主机',
+      count: '{n} 台主机',
+      countOne: '1 台主机',
+      file: '主机文件：{path}',
+      fileMissing: '文件还不存在，保存时会创建。',
+      suNote: '勾选 su 的主机在登录后切换到 root；不勾选时会话以登录账号的身份运行。以 root 登录的主机不需要勾选。',
+      noHosts: '还没有主机。添加一台后，模型就能用 ssh/<别名> 打开它的会话。',
+      loading: '正在读取主机文件…',
+      loadFailed: '无法读取主机文件（{code}）。',
+      retry: '重试',
+      add: '添加主机',
+      remove: '删除主机 {name}',
+      removeUntitled: '删除这台主机',
+      removeShort: '删除',
+      copy: '复制',
+      copyHost: '复制主机 {name}，新主机的别名带上时间戳',
+      copyHostUntitled: '复制这台主机，新主机的别名带上时间戳',
+      copied: '已复制为 {name}，保存后才会写入文件。',
+      removed: '已从列表移除主机 {name}，保存后才会改动文件。',
+      removedUntitled: '已从列表移除这台主机，保存后才会改动文件。',
+      undo: '撤销',
+      reload: '重新加载',
+      discardReload: '放弃修改并重新加载',
+      keepEditing: '继续编辑',
+      confirmReload: '重新加载会丢弃这里未保存的修改。',
+      save: '保存',
+      saveText: '保存 JSON',
+      saving: '正在保存…',
+      template: '模板',
+      import: '导入',
+      templateSaved: '已保存模板 {name}。',
+      templateFailed: '无法读取模板文件（{detail}）。',
+      templateSaveFailed: '无法保存模板文件（{detail}）。',
+      imported: '已导入 {n} 台主机，保存后才会写入文件。',
+      importedReplaced: '已导入 {n} 台主机，其中 {m} 台覆盖了同名主机；保存后才会写入文件。',
+      importNotJson: '这个文件不是有效的 JSON，没有导入。',
+      importNoHosts: '文件的顶层需要是含有 "hosts" 对象的 JSON，没有导入。',
+      importNotObject: '主机 {name} 的条目不是对象，没有导入。',
+      importEmpty: '这个文件里没有主机，没有导入。',
+      importTooLarge: '文件太大，没有导入。',
+      importUnreadable: '无法读取这个文件，没有导入。',
+      export: '导出',
+      exported: '已导出 {n} 台主机到 {name}。',
+      exportInvalid: '有主机没有别名，或者有多台主机使用了同一个别名。导出前请先修正，否则导出的文件会少一台主机。',
+      exportSaveFailed: '无法保存导出的主机文件（{detail}）。',
+      dataAction: '删除数据',
+      dataTitle: '删除 SSH 会话数据？',
+      dataLoading: '正在读取数据目录…',
+      dataDirectory: '数据目录',
+      dataSummary: '{n} 个文件，共 {size}',
+      dataSummaryOne: '1 个文件，共 {size}',
+      dataEmpty: '数据目录不存在，没有可删除的内容。',
+      dataWarning: '主机配置和已知主机指纹会被永久删除，无法恢复。卸载插件不会删除这个目录：先在这里删除，再卸载插件。',
+      dataOutside: '这些配置在数据目录之外，不会被删除：{paths}',
+      dataCancel: '取消',
+      dataDelete: '删除',
+      dataDeleting: '正在删除…',
+      dataDeleted: '数据目录已删除。',
+      dataClose: '关闭',
+      dataNetwork: '无法连接 DSH，请稍后重试。',
+      dataUnreadable: 'DSH 的回答无法读取。请刷新页面后重试。',
+      dataNotDirectory: '数据目录的位置上有一个符号链接或文件，没有删除。请检查后再试。',
+      dataUnsafe: 'DSH 拒绝删除这个目录：它不是插件自己的数据目录。',
+      dataNotConfirmed: '删除请求缺少确认，没有删除。',
+      dataFailed: '操作失败（{code}）。',
+      dirty: '有未保存的修改，离开页面前请保存。',
+      saved: '已保存，从下一次模型请求起生效。',
+      changed: '主机文件在编辑期间被修改。重新加载会丢弃这里的修改，请先记下需要保留的内容。',
+      invalid: '有 {n} 处需要修正，已标在对应的字段下。',
+      writeFailed: '无法写入主机文件（{detail}）。请检查文件是否只读、是否被其他程序打开，以及文件夹是否允许写入。',
+      network: '无法连接 DSH，请稍后重试。',
+      http: 'DSH 没有接受这次请求（{status}）。',
+      unreadable: 'DSH 的回答无法读取。请刷新页面后重试。',
+      saveNotJson: '这段文本不是有效的 JSON，没有保存。',
+      saveNoHosts: '文本的顶层需要是含有 "hosts" 对象的 JSON，没有保存。',
+      rawLabel: '主机文件的 JSON 内容',
+      notJson: '主机文件不是有效的 JSON。可以直接修改下面的内容，然后保存。',
+      noHostsRecord: '主机文件的顶层需要是含有 "hosts" 对象的 JSON。可以直接修改下面的内容，然后保存。',
+      entryNotObject: '主机 {name} 的条目不是对象。可以直接修改下面的内容，然后保存。',
+      su: '登录后用 su 切换到 root',
+      viaNone: '不经过跳板机',
+      show: '显示',
+      hide: '隐藏',
+      showField: '显示{field}',
+      hideField: '隐藏{field}',
+      aliasPlaceholder: '模型用它指定这台主机，例如 nas',
+      portPlaceholder: '22',
+      rootUsernamePlaceholder: 'root',
+      suPromptPatternPlaceholder: '留空时匹配行尾的 password: 或“密码：”',
+      'field.alias': '别名',
+      'field.host': '主机',
+      'field.port': '端口',
+      'field.username': '登录账号',
+      'field.password': '登录密码',
+      'field.rootUsername': 'root 账号',
+      'field.rootPassword': 'root 密码',
+      'field.via': '跳板机',
+      'field.suPromptPattern': 'su 提示符正则',
+      'field.entry': '条目',
+      'problem.required': '{field}不能为空。',
+      'problem.port': '端口必须是 1 到 65535 的整数。',
+      'problem.account': 'root 账号只能使用字母、数字、下划线和连字符，并以字母或下划线开头。',
+      'problem.regex': 'su 提示符正则不是有效的正则表达式。',
+      'problem.alias': '别名只能使用字母、数字、点、下划线和连字符，并以字母或数字开头。',
+      'problem.duplicate': '这个别名已被另一台主机使用。',
+      'problem.viaSelf': '主机不能以自己作为跳板机。',
+      'problem.viaMissing': '跳板机 {name} 没有配置。',
+      'problem.viaNested': '跳板机 {name} 不能再经过其他跳板机。',
+      'problem.rootPassword': 'root 密码不能为空，请填写，或者取消勾选 su。',
+      'problem.object': '这个条目需要是一个对象。',
+    }
+
+    const en = {
+      title: 'SSH hosts',
+      count: '{n} hosts',
+      countOne: '1 host',
+      file: 'Host file: {path}',
+      fileMissing: 'The file does not exist yet. Saving creates it.',
+      suNote: 'A host with su checked switches to root after login; without it the session runs as the login account. A host that is logged in to as root does not need it.',
+      noHosts: 'No hosts yet. Add one and the model can open a session on it with ssh/<alias>.',
+      loading: 'Reading the host file…',
+      loadFailed: 'The host file could not be read ({code}).',
+      retry: 'Retry',
+      add: 'Add host',
+      remove: 'Remove host {name}',
+      removeUntitled: 'Remove this host',
+      removeShort: 'Remove',
+      copy: 'Copy',
+      copyHost: 'Copy host {name}; the copy gets a time stamp in its alias',
+      copyHostUntitled: 'Copy this host; the copy gets a time stamp in its alias',
+      copied: 'Copied as {name}. It is written to the file when you save.',
+      removed: 'Removed host {name} from the list. The file changes only when you save.',
+      removedUntitled: 'Removed this host from the list. The file changes only when you save.',
+      undo: 'Undo',
+      reload: 'Reload',
+      discardReload: 'Discard changes and reload',
+      keepEditing: 'Keep editing',
+      confirmReload: 'Reloading discards the changes made here that are not saved.',
+      save: 'Save',
+      saveText: 'Save JSON',
+      saving: 'Saving…',
+      template: 'Download template',
+      import: 'Import',
+      templateSaved: 'Saved {name}.',
+      templateFailed: 'The template file could not be read ({detail}).',
+      templateSaveFailed: 'The template file could not be saved ({detail}).',
+      imported: 'Imported {n} hosts. They are written to the file when you save.',
+      importedReplaced: 'Imported {n} hosts, {m} of which replaced hosts of the same name. They are written to the file when you save.',
+      importNotJson: 'The file is not valid JSON, so nothing was imported.',
+      importNoHosts: 'The file must be a JSON object with a "hosts" object, so nothing was imported.',
+      importNotObject: 'The entry of host {name} is not an object, so nothing was imported.',
+      importEmpty: 'The file has no hosts, so nothing was imported.',
+      importTooLarge: 'The file is too large, so nothing was imported.',
+      importUnreadable: 'The file could not be read, so nothing was imported.',
+      export: 'Export',
+      exported: 'Exported {n} hosts to {name}.',
+      exportInvalid: 'A host has no alias, or more than one host uses the same alias. Fix that before exporting, or the file would lose a host.',
+      exportSaveFailed: 'The exported host file could not be saved ({detail}).',
+      dataAction: 'Delete data…',
+      dataTitle: 'Delete SSH session data?',
+      dataLoading: 'Reading the data directory…',
+      dataDirectory: 'Data directory',
+      dataSummary: '{n} files, {size} in total',
+      dataSummaryOne: '1 file, {size} in total',
+      dataEmpty: 'The data directory does not exist; there is nothing to delete.',
+      dataWarning: 'The host configuration and known-host fingerprints are deleted permanently and cannot be recovered. Uninstalling the plugin does not delete this directory: delete it here first, then uninstall.',
+      dataOutside: 'These files are outside the data directory and are not deleted: {paths}',
+      dataCancel: 'Cancel',
+      dataDelete: 'Delete',
+      dataDeleting: 'Deleting…',
+      dataDeleted: 'The data directory was deleted.',
+      dataClose: 'Close',
+      dataNetwork: 'DSH cannot be reached. Try again shortly.',
+      dataUnreadable: 'The answer from DSH could not be read. Refresh the page and try again.',
+      dataNotDirectory: 'A symbolic link or file occupies the data directory path, so nothing was deleted. Check it and try again.',
+      dataUnsafe: 'DSH refused to delete the directory: this is not the plugin data directory.',
+      dataNotConfirmed: 'The delete request carried no confirmation, so nothing was deleted.',
+      dataFailed: 'The operation failed ({code}).',
+      dirty: 'Unsaved changes. Save them before you leave this page.',
+      saved: 'Saved. It applies from the next model request.',
+      changed: 'The host file changed while you were editing it. Reloading discards your edits here, so note what you want to keep first.',
+      invalid: '{n} problems need fixing. Each is marked under its field.',
+      writeFailed: 'The host file could not be written ({detail}). Check that the file is not read-only or open in another program, and that its folder is writable.',
+      network: 'DSH cannot be reached. Try again shortly.',
+      http: 'DSH did not accept the request ({status}).',
+      unreadable: 'The answer from DSH could not be read. Refresh the page and try again.',
+      saveNotJson: 'The text is not valid JSON, so nothing was saved.',
+      saveNoHosts: 'The text must be a JSON object with a "hosts" object, so nothing was saved.',
+      rawLabel: 'JSON content of the host file',
+      notJson: 'The host file is not valid JSON. You can change the text below and save it.',
+      noHostsRecord: 'The host file must be a JSON object with a "hosts" object. You can change the text below and save it.',
+      entryNotObject: 'The entry of host {name} is not an object. You can change the text below and save it.',
+      su: 'Switch to root with su after login',
+      viaNone: 'No jump host',
+      show: 'Show',
+      hide: 'Hide',
+      showField: '{field}: show',
+      hideField: '{field}: hide',
+      aliasPlaceholder: 'The model names the host with it, e.g. nas',
+      portPlaceholder: '22',
+      rootUsernamePlaceholder: 'root',
+      suPromptPatternPlaceholder: 'Default: a line ending in "password:" or "密码："',
+      'field.alias': 'Alias',
+      'field.host': 'Host',
+      'field.port': 'Port',
+      'field.username': 'Login user',
+      'field.password': 'Login password',
+      'field.rootUsername': 'Root user',
+      'field.rootPassword': 'Root password',
+      'field.via': 'Jump host',
+      'field.suPromptPattern': 'su prompt pattern',
+      'field.entry': 'Entry',
+      'problem.required': '{field} is required.',
+      'problem.port': 'Port must be an integer from 1 to 65535.',
+      'problem.account': 'A root user may use letters, digits, "_" and "-", and starts with a letter or "_".',
+      'problem.regex': 'The su prompt pattern is not a valid regular expression.',
+      'problem.alias': 'An alias may use letters, digits, ".", "_" and "-", and starts with a letter or digit.',
+      'problem.duplicate': 'Another host uses this alias.',
+      'problem.viaSelf': 'A host cannot jump through itself.',
+      'problem.viaMissing': 'Jump host {name} is not configured.',
+      'problem.viaNested': 'Jump host {name} cannot itself use a jump host.',
+      'problem.rootPassword': 'Enter the root password, or turn su off.',
+      'problem.object': 'The entry must be an object.',
+    }
+
+    /** Class names carry a prefix, so they cannot meet those of the page; colors come from the theme's tokens. */
+    const CSS = `
+.dsh-ssh-page{display:flex;flex-direction:column;width:100%;height:100%;min-width:0;min-height:0;overflow:hidden;background:var(--dsw-alias-bg-base);font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary)}
+.dsh-ssh-pageScroll{flex:1 1 auto;min-height:0;overflow:auto;scrollbar-gutter:stable}
+.dsh-ssh-pageContent{max-width:960px;margin:0 auto;padding:0 clamp(24px,4vw,48px) 48px}
+.dsh-ssh-pageContent>:not(:first-child):not(:empty):not(.dsh-ssh-head){margin-top:12px}
+.dsh-ssh-pageContent p{margin:0}
+.dsh-ssh-pageContent p:empty{display:none}
+.dsh-ssh-head{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding-top:28px;margin-bottom:24px}
+/* macOS hiddenInset titlebar: the heading carries the frame's top clearance above its own inset. */
+[data-platform='darwin'] .dsh-ssh-head{padding-top:calc(28px + var(--dsh-frame-top-clearance,0px))}
+.dsh-ssh-title{margin:0;font-size:20px;line-height:28px;font-weight:500}
+.dsh-ssh-count{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.dsh-ssh-actions{display:inline-flex;flex:1 1 auto;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-left:auto}
+.dsh-ssh-file,.dsh-ssh-note{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
+.dsh-ssh-problem{font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary)}
+.dsh-ssh-notice{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.dsh-ssh-notice [data-tone='ok']{color:var(--dsw-alias-state-success-primary)}
+.dsh-ssh-notice[data-level='alert']{color:var(--dsw-alias-state-error-primary)}
+.dsh-ssh-noticeRow{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.dsh-ssh-list{display:flex;flex-direction:column;gap:14px;margin:0;padding:0;list-style:none}
+.dsh-ssh-host{padding:16px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg,8px)}
+.dsh-ssh-hostBody{display:flex;flex-direction:column;gap:14px;container-type:inline-size}
+.dsh-ssh-hostHead{display:flex;align-items:flex-start;gap:8px;padding-bottom:14px;border-bottom:0.5px solid var(--dsw-alias-border-l1,var(--dsw-alias-border-l2))}
+.dsh-ssh-alias{flex:1 1 auto;min-width:0}
+.dsh-ssh-hostActions{display:flex;flex:none;gap:4px;margin-top:24px}
+.dsh-ssh-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.dsh-ssh-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.dsh-ssh-label{font-size:12px;line-height:16px;color:var(--dsw-alias-label-secondary)}
+.dsh-ssh-required{margin-left:3px}
+.dsh-ssh-input{box-sizing:border-box;flex:1 1 auto;min-width:0;height:32px;padding:0 10px;border:0.5px solid var(--dsw-alias-border-l4,var(--dsw-alias-border-l2));border-radius:var(--dsw-radius-md,6px);font:inherit;font-size:14px;line-height:22px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);transition:border-color .12s ease}
+.dsh-ssh-input[data-narrow='true']{max-width:120px}
+.dsh-ssh-input:focus{outline:none;border-color:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary))}
+.dsh-ssh-input:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary));outline-offset:1px}
+.dsh-ssh-input::placeholder{color:var(--dsw-alias-label-dimmed,var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary)))}
+.dsh-ssh-input[data-invalid='true']{border-color:var(--dsw-alias-state-error-primary)}
+.dsh-ssh-input:disabled{opacity:.6;cursor:default}
+.dsh-ssh-secret{position:relative}
+.dsh-ssh-secret>.dsh-ssh-input{display:block;width:100%;padding-right:50px}
+.dsh-ssh-reveal{position:absolute;inset:1px 1px 1px auto;width:46px;padding:0;border:0;border-radius:var(--dsw-radius-md,6px);background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1;cursor:pointer}
+.dsh-ssh-reveal:disabled{opacity:.6;cursor:default}
+.dsh-ssh-reveal:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}
+.dsh-ssh-select{position:relative}
+.dsh-ssh-select>.dsh-ssh-input{display:block;width:100%;appearance:none;padding-right:30px;cursor:pointer}
+.dsh-ssh-select::after{content:"";position:absolute;right:12px;top:50%;width:6px;height:6px;border-right:1.5px solid var(--dsw-alias-label-secondary);border-bottom:1.5px solid var(--dsw-alias-label-secondary);transform:translateY(-70%) rotate(45deg);pointer-events:none}
+.dsh-ssh-raw{box-sizing:border-box;width:100%;min-height:240px;padding:10px;border:0.5px solid var(--dsw-alias-border-l4,var(--dsw-alias-border-l2));border-radius:var(--dsw-radius-md,6px);font:inherit;font-family:var(--dsw-font-mono,ui-monospace,Consolas,monospace);font-size:12.5px;line-height:18px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);resize:vertical}
+.dsh-ssh-raw:focus{outline:none;border-color:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary))}
+.dsh-ssh-raw:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary));outline-offset:1px}
+.dsh-ssh-check{display:flex;flex:1 1 auto;align-items:center;gap:8px;width:fit-content;font-size:13px;line-height:20px;cursor:pointer}
+.dsh-ssh-check input{flex:none;width:16px;height:16px;margin:0;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}
+.dsh-ssh-check input:disabled{cursor:default}
+@container (max-width:479px){.dsh-ssh-grid{grid-template-columns:minmax(0,1fr)}.dsh-ssh-hostHead{flex-wrap:wrap}.dsh-ssh-hostActions{margin-top:0;margin-left:auto}}
+.dsh-ssh-button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;height:28px;padding:0 10px;border:0.5px solid var(--dsw-alias-border-l3,var(--dsw-alias-border-l2));border-radius:var(--dsw-radius-md,6px);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:20px;cursor:pointer;white-space:nowrap}
+.dsh-ssh-button:disabled{opacity:.6;cursor:default}
+.dsh-ssh-button:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.dsh-ssh-button[data-variant='primary']{border-color:transparent;background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary));color:var(--dsw-alias-label-primary-foreground,#fff)}
+.dsh-ssh-button[data-variant='danger']{border-color:transparent;color:var(--dsw-alias-state-error-primary)}
+@media (hover: hover){
+.dsh-ssh-button:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-solid,var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2)))}
+.dsh-ssh-button[data-variant='primary']:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover,var(--dsw-alias-brand-primary))}
+.dsh-ssh-button[data-variant='danger']:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-danger,var(--dsw-alias-bg-layer-2))}
+}
+@media (max-width:767px){.dsh-ssh-pageContent{padding-inline:20px;padding-bottom:32px}}
+`.trim()
+
+    /** @param value - anything. @returns whether it is a plain object. */
+    const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+    /** @param text - JSON text. @returns the parsed value, or undefined when the text is not JSON. */
+    function parseJson(text) {
+      try {
+        // A byte order mark, which some Windows editors put in front of UTF-8, is not part of the JSON.
+        return JSON.parse(text.replace(/^\uFEFF/, ''))
+      } catch {
+        return undefined
+      }
+    }
+
+    /**
+     * The form's copy of one host entry. Every field is text, and a blank field
+     * means the entry leaves that setting out.
+     * @param original - the entry as the file holds it, which is also where its other keys stay.
+     * @returns the fields of the entry; `su` tells whether the session switches to root.
+     */
+    function draftOf(original) {
+      const entry = isRecord(original) ? original : {}
+      const text = (name) => entry[name] === undefined || entry[name] === null ? '' : String(entry[name])
+      // The root user is blank when the file leaves it out: the field shows the default, and a blank value is left out again.
+      const rootUsername = entry.rootUsername === undefined ? '' : text('rootUsername')
+      const rootPassword = text('rootPassword')
+      return {
+        original: entry,
+        host: text('host'),
+        port: text('port'),
+        username: text('username'),
+        password: text('password'),
+        rootUsername,
+        rootPassword,
+        // The rule the Host opens a session under: su runs when the root password is present and the root
+        // user is the default or given.
+        su: (entry.rootUsername === undefined || rootUsername.trim() !== '') && rootPassword.trim() !== '',
+        via: text('via'),
+        suPromptPattern: text('suPromptPattern'),
+      }
+    }
+
+    /** A new host asks for su, so a root password is entered unless su is turned off. */
+    const blankDraft = () => ({ ...draftOf({}), su: true })
+
+    /**
+     * Read a file the person chose as the hosts to import into the form. The
+     * file is a host file, the shape the Host writes and the template shows: an
+     * object whose `hosts` record maps aliases to entries. Nothing is checked
+     * beyond that shape here; the form and the Host check the entries, as they do
+     * for a host typed in or read from the file.
+     * @param text - the file's content.
+     * @returns `{ ok: true, entries }` with each alias and its entry as written,
+     *   or `{ ok: false, code, name? }` naming why nothing can be imported.
+     */
+    function importedOf(text) {
+      if (typeof text !== 'string') return { ok: false, code: 'importUnreadable' }
+      if (new TextEncoder().encode(text).length > MAX_IMPORT_BYTES) return { ok: false, code: 'importTooLarge' }
+      const parsed = parseJson(text)
+      if (parsed === undefined) return { ok: false, code: 'importNotJson' }
+      if (!isRecord(parsed) || !isRecord(parsed.hosts)) return { ok: false, code: 'importNoHosts' }
+      const entries = []
+      for (const [alias, entry] of Object.entries(parsed.hosts)) {
+        if (!isRecord(entry)) return { ok: false, code: 'importNotObject', name: alias }
+        entries.push({ alias, entry })
+      }
+      if (entries.length === 0) return { ok: false, code: 'importEmpty' }
+      return { ok: true, entries }
+    }
+
+    /**
+     * The entry to write for one host. The keys the form does not edit keep
+     * their value and their place; an edited setting that is blank is left out.
+     * @param draft - one host as the form holds it.
+     * @returns the entry of the host file.
+     */
+    function entryOf(draft) {
+      const port = draft.port.trim()
+      const rootUsername = draft.rootUsername.trim()
+      const pattern = draft.suPromptPattern.trim()
+      const values = { host: draft.host, username: draft.username, password: draft.password }
+      // A port that is not a whole number stays text, so the Host reports it instead of the form guessing.
+      if (port !== '') values.port = Number.isInteger(Number(port)) ? Number(port) : port
+      if (draft.su) {
+        if (rootUsername !== '') values.rootUsername = draft.rootUsername
+        values.rootPassword = draft.rootPassword
+      }
+      const via = draft.via.trim()
+      if (via !== '') values.via = via
+      if (pattern !== '') values.suPromptPattern = draft.suPromptPattern
+      const original = isRecord(draft.original) ? draft.original : {}
+      const entry = {}
+      for (const key of Object.keys(original)) {
+        // Only the form's own settings are compared and replaced; every other key is copied as it is.
+        if (Object.hasOwn(values, key)) setKey(entry, key, values[key])
+        else if (!EDITED.includes(key)) setKey(entry, key, original[key])
+      }
+      for (const key of Object.keys(values)) if (!Object.hasOwn(entry, key)) setKey(entry, key, values[key])
+      return entry
+    }
+
+    /**
+     * Give an object a key of its own, whatever the key is named. A key such as
+     * `__proto__` assigned the usual way would change the object instead.
+     * @param object - the object.
+     * @param key - the key.
+     * @param value - its value.
+     */
+    function setKey(object, key, value) {
+      Object.defineProperty(object, key, { value, enumerable: true, writable: true, configurable: true })
+    }
+
+    /** @param drafts - the hosts as the form holds them. @returns the table the form submits. */
+    const payloadOf = (drafts) => ({ entries: drafts.map((draft) => ({ alias: draft.alias, entry: entryOf(draft) })) })
+
+    /** @param drafts - the hosts as the form holds them. @returns what separates an edited form from the file it shows. */
+    const fingerprintOf = (drafts) => JSON.stringify(payloadOf(drafts).entries)
+
+    /**
+     * The host file with the hosts the form shows, as the panel would write it:
+     * the same text for each entry a save would write, with the keys the form
+     * does not show kept as the file holds them.
+     * @param snapshot - the file the form was read from; a file that does not exist yet has no text.
+     * @param drafts - the hosts as the form holds them.
+     * @returns the file's complete text, or null when two hosts share an alias,
+     *   which one key of the file cannot hold.
+     */
+    function exportTextOf(snapshot, drafts) {
+      const aliases = drafts.map((draft) => draft.alias.trim())
+      if (aliases.some((alias) => alias === '') || new Set(aliases).size !== aliases.length) return null
+      let document = {}
+      // The form shows a file that is JSON; anything else is exported as a new document.
+      const parsed = typeof snapshot?.text === 'string' ? parseJson(snapshot.text) : undefined
+      if (isRecord(parsed)) document = parsed
+      const hosts = {}
+      drafts.forEach((draft, index) => setKey(hosts, aliases[index], entryOf(draft)))
+      document.hosts = hosts
+      return `${JSON.stringify(document, null, 2)}\n`
+    }
+
+    /**
+     * Key the problems of a refused table to the hosts they belong to, so each
+     * stays under its host while other hosts are removed or added.
+     * @param problems - the Host's problems, each naming its entry by position.
+     * @param drafts - the hosts the table was submitted from.
+     * @returns the problems, each naming its host by the form's own key.
+     */
+    function keyProblems(problems, drafts) {
+      return problems.flatMap((problem) => {
+        const draft = drafts[problem.index]
+        if (!isRecord(problem) || draft === undefined || typeof problem.field !== 'string' || typeof problem.rule !== 'string') return []
+        return [{ key: draft.key, field: problem.field, rule: problem.rule, name: typeof problem.name === 'string' ? problem.name : undefined }]
+      })
+    }
+
+    /**
+     * Problems the form sees by itself. A blank root password is a valid way to
+     * leave su out of a file, so only the form knows that su was asked for.
+     * @param drafts - the hosts as the form holds them.
+     * @returns one problem for each host that asks for su without a root password.
+     */
+    const localProblemsOf = (drafts) => drafts.flatMap((draft) => draft.su && draft.rootPassword.trim() === ''
+      ? [{ key: draft.key, field: 'rootPassword', rule: 'rootPassword', name: undefined }]
+      : [])
+
+    /**
+     * The hosts a host can jump through: the other hosts of the form by alias.
+     * A jump host the file names but the form does not list stays among them, so
+     * it can be seen and changed.
+     * @param drafts - the hosts as the form holds them.
+     * @param draft - the host whose choices are wanted.
+     * @returns the aliases to offer.
+     */
+    function jumpOptions(drafts, draft) {
+      const aliases = [...new Set(drafts.filter((other) => other.key !== draft.key).map((other) => other.alias.trim()).filter((alias) => alias !== ''))]
+      const via = draft.via.trim()
+      return via !== '' && !aliases.includes(via) ? [via, ...aliases] : aliases
+    }
+
+    /**
+     * The alias of a copy of a host: the host's own alias and the time of the
+     * copy, so that two hosts never share a name. A copy of a copy takes the
+     * new time in the place of the old one. A name that exists already, because
+     * two copies were made in the same second, gets a number instead.
+     * @param alias - the alias of the host that is copied.
+     * @param now - the time of the copy, in milliseconds since the epoch.
+     * @param taken - the aliases the form holds already.
+     * @returns an alias a host entry may have.
+     */
+    function copyName(alias, now, taken = []) {
+      const time = new Date(Number.isFinite(now) ? now : Date.now())
+      const pad = (value) => String(value).padStart(2, '0')
+      const stamp = `${time.getFullYear()}${pad(time.getMonth() + 1)}${pad(time.getDate())}-${pad(time.getHours())}${pad(time.getMinutes())}${pad(time.getSeconds())}`
+      // The time a copy's own alias ends with is not repeated when that copy is copied again.
+      const base = alias.trim().replace(/-+$/, '').replace(/-\d{8}-\d{6}$/, '') || 'host'
+      const used = new Set(taken)
+      // The time stamp is what keeps the names apart, so in a long name the base is what gives way.
+      const room = 64 - stamp.length - 1
+      let name = `${base.slice(0, room)}-${stamp}`
+      for (let count = 2; used.has(name) && count < 1000; count += 1) {
+        name = `${base.slice(0, room - String(count).length - 1)}-${stamp}-${count}`
+      }
+      return name
+    }
+
+    /**
+     * The sentence of a message: the key of its text and what fills its placeholders.
+     * @param message - a notice of the form, or a failure to read the file.
+     * @returns the key and its parameters.
+     */
+    function messageOf(message) {
+      switch (message.code) {
+        case 'saved': return { key: 'saved', params: {} }
+        case 'copied': return { key: 'copied', params: { name: message.name ?? '' } }
+        case 'changed': return { key: 'changed', params: {} }
+        case 'invalid': return { key: 'invalid', params: { n: message.count } }
+        case 'removed': return { key: message.name === '' ? 'removedUntitled' : 'removed', params: { name: message.name } }
+        case 'confirmReload': return { key: 'confirmReload', params: {} }
+        case 'writeFailed': return { key: 'writeFailed', params: { detail: message.detail ?? '' } }
+        case 'network': return { key: 'network', params: {} }
+        case 'saveNotJson': return { key: 'saveNotJson', params: {} }
+        case 'saveNoHosts': return { key: 'saveNoHosts', params: {} }
+        case 'unreadable': return { key: 'unreadable', params: {} }
+        case 'read-failed': return { key: 'loadFailed', params: { code: message.detail ?? 'read error' } }
+        case 'templateSaved': return { key: 'templateSaved', params: { name: message.name ?? '' } }
+        case 'templateFailed':
+        case 'template-failed': return { key: 'templateFailed', params: { detail: message.detail ?? '' } }
+        case 'templateSaveFailed': return { key: 'templateSaveFailed', params: { detail: message.detail ?? '' } }
+        case 'imported': return { key: 'imported', params: { n: message.count ?? 0 } }
+        case 'importedReplaced': return { key: 'importedReplaced', params: { n: message.count ?? 0, m: message.replaced ?? 0 } }
+        case 'importNotObject': return { key: 'importNotObject', params: { name: message.name ?? '' } }
+        case 'exported': return { key: 'exported', params: { n: message.count ?? 0, name: message.name ?? '' } }
+        case 'exportInvalid': return { key: 'exportInvalid', params: {} }
+        case 'exportSaveFailed': return { key: 'exportSaveFailed', params: { detail: message.detail ?? '' } }
+        case 'importNotJson':
+        case 'importNoHosts':
+        case 'importEmpty':
+        case 'importTooLarge':
+        case 'importUnreadable': return { key: message.code, params: {} }
+        default: return { key: 'http', params: { status: message.status ?? '' } }
+      }
+    }
+
+    /** How a notice behaves: where it is announced, whether it withdraws by itself, and what clears it. */
+    const NOTICES = {
+      saved: { level: 'status', auto: true, clearOn: 'edit' },
+      copied: { level: 'status', auto: true, clearOn: 'edit' },
+      imported: { level: 'status', auto: true, clearOn: 'action' },
+      importedReplaced: { level: 'status', auto: true, clearOn: 'action' },
+      templateSaved: { level: 'status', auto: true, clearOn: 'action' },
+      exported: { level: 'status', auto: true, clearOn: 'action' },
+      invalid: { level: 'alert', auto: true, clearOn: 'edit' },
+      confirmReload: { level: 'alert', clearOn: 'edit' },
+      changed: { level: 'alert', clearOn: 'action' },
+      writeFailed: { level: 'alert', clearOn: 'action' },
+      network: { level: 'alert', clearOn: 'action' },
+      http: { level: 'alert', clearOn: 'action' },
+      saveNotJson: { level: 'alert', clearOn: 'edit' },
+      saveNoHosts: { level: 'alert', clearOn: 'edit' },
+      importNotJson: { level: 'alert', auto: true, clearOn: 'action' },
+      importNoHosts: { level: 'alert', auto: true, clearOn: 'action' },
+      importNotObject: { level: 'alert', auto: true, clearOn: 'action' },
+      importEmpty: { level: 'alert', auto: true, clearOn: 'action' },
+      importTooLarge: { level: 'alert', auto: true, clearOn: 'action' },
+      importUnreadable: { level: 'alert', auto: true, clearOn: 'action' },
+      exportInvalid: { level: 'alert', clearOn: 'edit' },
+      exportSaveFailed: { level: 'alert', clearOn: 'action' },
+      templateFailed: { level: 'alert', clearOn: 'action' },
+      templateSaveFailed: { level: 'alert', clearOn: 'action' },
+      removed: { level: 'status', clearOn: 'action' },
+      unreadable: { level: 'alert', clearOn: 'action' },
+    }
+
+    /**
+     * Build a notice.
+     * @param code - which message it is.
+     * @param extra - what the message needs, such as a count or a detail.
+     * @returns the notice.
+     */
+    const noticeOf = (code, extra = {}) => ({ code, ...NOTICES[code], ...extra })
+
+    /** The state the editor starts from, and returns to while it reads the file. */
+    const INITIAL = { status: 'loading', snapshot: null, drafts: [], baseline: '', problems: [], rawText: '', notice: null, busy: false, fresh: 0, shown: {}, removed: null, focus: null, serial: 0 }
+
+    /**
+     * The state that asks for the focus to be on one control of the page, the
+     * next time the panel is drawn.
+     * @param state - the state to extend.
+     * @param id - the control's id in the page, or nothing to leave the focus alone.
+     * @returns the state.
+     */
+    function focusOn(state, id) {
+      if (id === undefined || id === null) return state
+      const serial = (state.serial ?? 0) + 1
+      return { ...state, serial, focus: { id, serial } }
+    }
+
+    /**
+     * The state that shows a file the Host just read.
+     * @param snapshot - the Host's answer.
+     * @param notice - the message to show above the form, if any.
+     * @param focus - the ids of the controls to focus once the file is shown, or once reading it has failed.
+     * @returns the state.
+     */
+    function loaded(snapshot, notice = null, focus = null) {
+      const safe = isRecord(snapshot) ? snapshot : {}
+      // A file that exists but cannot be read is a failure to read, not an empty editor.
+      if (safe.error?.code === 'read-failed') {
+        return focusOn({ ...INITIAL, status: 'failed', failure: { ok: false, code: 'read-failed', detail: safe.error.detail } }, focus?.failed)
+      }
+      // The form edits fields of an object; a file it cannot show that way is edited as text.
+      const showable = Array.isArray(safe.hosts)
+      const drafts = showable ? safe.hosts.map(({ alias, entry }, index) => ({ ...draftOf(entry), key: `host-${index}`, alias: String(alias) })) : []
+      const problems = keyProblems(Array.isArray(safe.problems) ? safe.problems : [], drafts)
+      return focusOn({ ...INITIAL, status: 'ready', snapshot: safe, drafts, baseline: fingerprintOf(drafts), problems, rawText: typeof safe.text === 'string' ? safe.text : '', notice }, focus?.ready)
+    }
+
+    /**
+     * The state after the Host refused a write. A changed file and a failed
+     * write stay explained until the next action; a table with problems shows
+     * them under their fields instead.
+     * @param state - the state the write was submitted from.
+     * @param answer - the refusal.
+     * @returns the state.
+     */
+    function refused(state, answer) {
+      const code = {
+        invalid: 'invalid', changed: 'changed', 'write-failed': 'writeFailed', network: 'network', unreadable: 'unreadable',
+        'not-json': 'saveNotJson', 'no-hosts-record': 'saveNoHosts', 'template-failed': 'templateFailed',
+      }[answer.code] ?? 'http'
+      const problems = Array.isArray(answer.problems) ? keyProblems(answer.problems, state.drafts) : state.problems
+      // The Host lists every problem of the table, so its list replaces the one shown before.
+      const shown = {
+        ...state,
+        busy: false,
+        problems,
+        notice: noticeOf(code, {
+          count: Array.isArray(answer.problems) ? answer.problems.length : 0,
+          detail: typeof answer.detail === 'string' ? answer.detail : undefined,
+          status: typeof answer.status === 'number' ? answer.status : undefined,
+        }),
+      }
+      // The focus moves to the first problem of a refused table, so the person is led to it.
+      const first = Array.isArray(answer.problems) ? problems[0] : undefined
+      return first === undefined ? shown : focusOn(shown, idOf(first.key, first.field === 'entry' ? 'alias' : first.field))
+    }
+
+    /**
+     * The notice to keep after the person typed in the form. A message about the
+     * file, the connection, or a removed host outlives the next keystroke; one
+     * about a completed save, a count of problems, or a question does not.
+     * @param notice - the notice shown before.
+     * @returns the notice to keep showing, or null.
+     */
+    const noticeAfterEdit = (notice) => notice === null || notice.clearOn === 'edit' ? null : notice
+
+    /** Apply one action to the editor's state. @param state - the current state. @param action - what happened. @returns the next state. */
+    function reduce(state, action) {
+      switch (action.type) {
+        case 'reading': return { ...INITIAL }
+        case 'loaded': return loaded(action.snapshot, null, action.focus)
+        case 'failed': return focusOn({ ...INITIAL, status: 'failed', failure: action.failure }, action.focus?.failed)
+        case 'edit': {
+          const drafts = state.drafts.map((draft) => draft.key === action.key ? { ...draft, [action.field]: action.value } : draft)
+          // A field that was changed is no longer known to be wrong.
+          const problems = state.problems.filter((problem) => !(problem.key === action.key && problem.field === action.field))
+          return { ...state, drafts, problems, notice: noticeAfterEdit(state.notice) }
+        }
+        case 'remove': {
+          const index = state.drafts.findIndex((draft) => draft.key === action.key)
+          if (index < 0) return state
+          const draft = state.drafts[index]
+          // The host is kept so that removing it can be undone; the file changes only on save. The button that
+          // was pressed is gone with the card, so the focus moves to the way back.
+          return focusOn({
+            ...state,
+            drafts: state.drafts.filter((other) => other.key !== action.key),
+            problems: state.problems.filter((problem) => problem.key !== action.key),
+            removed: { draft, index },
+            notice: noticeOf('removed', { name: draft.alias.trim() }),
+          }, 'dsh-ssh-undo')
+        }
+        case 'undo': {
+          if (state.removed === null) return state
+          const drafts = [...state.drafts]
+          drafts.splice(Math.min(state.removed.index, drafts.length), 0, state.removed.draft)
+          // The card is drawn again, so its alias is the control to focus.
+          return focusOn({ ...state, drafts, removed: null, notice: null }, idOf(state.removed.draft.key, 'alias'))
+        }
+        case 'add': {
+          const blank = { ...blankDraft(), key: `new-${state.fresh}`, alias: '' }
+          return focusOn({ ...state, fresh: state.fresh + 1, drafts: [...state.drafts, blank], notice: null, removed: null }, idOf(blank.key, 'alias'))
+        }
+        case 'import': {
+          // Only a form can take imported hosts; the raw editor shows a file the form cannot.
+          if (state.status !== 'ready' || !Array.isArray(state.snapshot?.hosts) || action.entries.length === 0) return state
+          const imported = action.entries.map(({ alias, entry }, index) => ({ ...draftOf(entry), key: `new-${state.fresh + index}`, alias }))
+          const drafts = [...state.drafts]
+          // A host of the form with the same alias gives its place to the imported one; any other is added.
+          const positions = new Map(drafts.map((draft, index) => [draft.alias.trim(), index]))
+          let replaced = 0
+          for (const draft of imported) {
+            const index = positions.get(draft.alias.trim())
+            if (index === undefined) {
+              positions.set(draft.alias.trim(), drafts.length)
+              drafts.push(draft)
+            } else {
+              drafts[index] = draft
+              replaced += 1
+            }
+          }
+          // Problems were reported for the hosts shown before; an imported host gets its own when the Host checks the table.
+          const importedAliases = new Set(imported.map((draft) => draft.alias.trim()))
+          const problems = state.problems.filter((problem) => {
+            const previous = state.drafts.find((draft) => draft.key === problem.key)
+            return previous === undefined || !importedAliases.has(previous.alias.trim())
+          })
+          // The imported hosts take fresh keys, so their cards are drawn anew; the first of them gets the focus.
+          return focusOn({
+            ...state,
+            fresh: state.fresh + imported.length,
+            drafts,
+            problems,
+            removed: null,
+            notice: noticeOf(replaced === 0 ? 'imported' : 'importedReplaced', { count: imported.length, replaced }),
+          }, idOf(imported[0].key, 'alias'))
+        }
+        case 'copy': {
+          const index = state.drafts.findIndex((draft) => draft.key === action.key)
+          if (index < 0) return state
+          // The copy follows the host it was made from, with every setting of that host and a name of its own.
+          const key = `new-${state.fresh}`
+          const copy = { ...state.drafts[index], key, alias: copyName(state.drafts[index].alias, action.now, state.drafts.map((draft) => draft.alias)) }
+          const drafts = [...state.drafts]
+          drafts.splice(index + 1, 0, copy)
+          // The copy is the host whose name is edited next.
+          return focusOn({
+            ...state,
+            fresh: state.fresh + 1,
+            drafts,
+            notice: noticeOf('copied', { name: copy.alias }),
+            removed: null,
+          }, idOf(key, 'alias'))
+        }
+        case 'show': return { ...state, shown: { ...state.shown, [action.id]: !state.shown[action.id] } }
+        // Typing is a change in the form, in the raw editor as much as in a field.
+        case 'text': return { ...state, rawText: action.text, notice: noticeAfterEdit(state.notice) }
+        // Reloading a form with unsaved changes asks first; the safe answer gets the focus.
+        case 'askReload': return state.status !== 'ready' ? state : focusOn({ ...state, notice: noticeOf('confirmReload') }, 'dsh-ssh-keep')
+        // The question was answered with "keep editing": the focus returns to the control that asked.
+        case 'resume': return focusOn({ ...state, notice: null }, 'dsh-ssh-reload')
+        case 'busy': return { ...state, busy: action.busy, notice: action.busy ? null : state.notice }
+        case 'saved': return loaded(action.snapshot, noticeOf('saved'))
+        case 'refused': return refused(state, action.answer)
+        case 'notice': return { ...state, notice: action.notice }
+        // The focus request was carried out.
+        case 'focused': return state.focus === null ? state : { ...state, focus: null }
+        default: return state
+      }
+    }
+
+    /**
+     * What the panel shows for a state: which controls can be used, and every
+     * sentence as a key with its parameters. Nothing here touches React.
+     * @param state - the editor's state.
+     * @returns the description to draw.
+     */
+    function viewOf(state) {
+      const { status, snapshot, drafts, notice, busy, removed } = state
+      const ready = status === 'ready'
+      const raw = ready && !Array.isArray(snapshot.hosts)
+      // Text is edited as much as a field is: the raw editor has unsaved changes too.
+      const dirty = ready && (raw ? typeof snapshot.text === 'string' && state.rawText !== snapshot.text : fingerprintOf(drafts) !== state.baseline)
+      return {
+        status,
+        raw,
+        busy,
+        dirty,
+        canTemplate: (ready || status === 'failed') && !busy,
+        canImport: ready && !raw && !busy,
+        canExport: ready && !raw && !busy && drafts.length > 0,
+        canAdd: ready && !raw && !busy,
+        canCopy: ready && !raw && !busy,
+        canReload: ready && !busy,
+        canSave: ready && !raw && dirty && !busy && localProblemsOf(drafts).length === 0,
+        canSaveText: ready && raw && dirty && !busy && typeof snapshot.text === 'string',
+        file: ready ? { path: String(snapshot.path ?? ''), missing: snapshot.exists !== true } : null,
+        reason: raw ? { key: RAW_REASONS[snapshot.error?.code] ?? 'notJson', params: { name: snapshot.error?.alias ?? '' } } : null,
+        loading: status === 'loading' ? { key: 'loading', params: {} } : null,
+        failure: status === 'failed' ? messageOf({ code: state.failure?.code ?? 'http', detail: state.failure?.detail, status: state.failure?.status }) : null,
+        // A removed host is not a notice of its own: its sentence travels with the way back, below.
+        notice: notice === null || notice.code === 'removed' ? null : { level: notice.level, auto: notice.auto === true, message: messageOf(notice), confirm: notice.code === 'confirmReload' },
+        // A removed host can be put back until the file is written, whatever else the panel says meanwhile.
+        undo: ready && !raw && removed !== null && !busy,
+        undoMessage: ready && !raw && removed !== null ? messageOf(noticeOf('removed', { name: removed.draft.alias.trim() })) : null,
+        count: ready && !raw ? { key: drafts.length === 1 ? 'countOne' : 'count', params: { n: drafts.length } } : null,
+        dirtyMessage: dirty ? { key: 'dirty', params: {} } : null,
+        jump: Object.fromEntries(drafts.map((draft) => [draft.key, jumpOptions(drafts, draft)])),
+      }
+    }
+
+    /**
+     * Call one Host route with the browser's own credential.
+     * @param route - browser-relative path of the route.
+     * @param body - the JSON body to post; omit it to read.
+     * @returns `{ ok: true, value }` with the route's answer, or `{ ok: false, code }` with what went wrong.
+     */
+    async function call(route, body) {
+      let response
+      try {
+        response = await fetch(route, {
+          method: body === undefined ? 'GET' : 'POST',
+          credentials: 'same-origin',
+          headers: { accept: 'application/json', ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+          signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+        })
+      } catch {
+        return { ok: false, code: 'network' }
+      }
+      const value = await response.json().catch(() => null)
+      // An answer the panel cannot read is not the file, whatever its status says.
+      if (response.ok) return isRecord(value) ? { ok: true, value } : { ok: false, code: 'unreadable' }
+      return {
+        ok: false,
+        code: isRecord(value) && typeof value.error === 'string' ? value.error : 'http',
+        status: response.status,
+        detail: isRecord(value) && typeof value.detail === 'string' ? value.detail : undefined,
+        problems: isRecord(value) && Array.isArray(value.problems) ? value.problems : undefined,
+      }
+    }
+
+    /** The id of a field's control in the page. @param key - the form's key of a host. @param field - the field's name. */
+    const idOf = (key, field) => `dsh-ssh-${key}-${field}`
+    /** The id of the sentence under a field's control, which the control names for a screen reader. */
+    const problemIdOf = (key, field) => `${idOf(key, field)}-problem`
+
+    /**
+     * Write a text file where the system's save dialog says, which is what the
+     * Desktop shell offers. A page that cannot show that dialog, such as a plain
+     * browser, hands the file to the browser's download instead.
+     * @param filename - the name the dialog offers.
+     * @param text - the file's content.
+     * @returns `{ status: 'saved', name }`, `{ status: 'cancelled' }`, or `{ status: 'downloaded' }`.
+     * @throws the error of a dialog or a write that failed, for the caller to report.
+     */
+    async function saveAs(filename, text) {
+      if (typeof window.showSaveFilePicker !== 'function') {
+        download(filename, text)
+        return { status: 'downloaded' }
+      }
+      let handle
+      try {
+        handle = await window.showSaveFilePicker({ suggestedName: filename })
+      } catch (error) {
+        // Closing the dialog is a decision, not a failure.
+        if (error?.name === 'AbortError') return { status: 'cancelled' }
+        throw error
+      }
+      const writable = await handle.createWritable()
+      try {
+        await writable.write(text)
+        await writable.close()
+      } catch (error) {
+        // A half-written file is not left behind when the disk refuses the content.
+        try {
+          await writable.abort()
+        } catch {
+          // The write failure is the one to report.
+        }
+        throw error
+      }
+      return { status: 'saved', name: typeof handle.name === 'string' && handle.name !== '' ? handle.name : filename }
+    }
+
+    /**
+     * Hand text to the browser as a download, for a page without the system's
+     * save dialog.
+     * @param filename - the name the browser's download offers.
+     * @param text - the file's content.
+     */
+    function download(filename, text) {
+      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = filename
+      link.style.display = 'none'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      // The browser reads the file as the link is clicked; the blob can go once it has.
+      setTimeout(() => URL.revokeObjectURL(url), 1_000)
+    }
+
+    /** A text button; `variant` is `primary`, `danger`, or omitted for a bordered one. */
+    function Button({ id, variant, onClick, disabled, label, children }) {
+      return h('button', {
+        id,
+        type: 'button',
+        className: 'dsh-ssh-button',
+        'data-variant': variant,
+        disabled: disabled === true,
+        'aria-label': label,
+        onClick,
+      }, children)
+    }
+
+    /** A labelled field with the problem found in it, if any. A field the file needs is marked with a star. */
+    function Field({ id, label, required = false, problemId, problem, children }) {
+      return h('div', { className: 'dsh-ssh-field' },
+        h('label', { className: 'dsh-ssh-label', htmlFor: id }, label, required ? h('span', { className: 'dsh-ssh-required', 'aria-hidden': 'true' }, '*') : null),
+        children,
+        problem ? h('p', { className: 'dsh-ssh-problem', id: problemId }, problem) : null)
+    }
+
+    /**
+     * The data cleanup's own styles. The dialog lives on the plugin manager's
+     * page, which does not render the editor's stylesheet, so this control ships
+     * the rules it needs; the colors still come from the page's theme tokens.
+     */
+    const DATA_CSS = `
+.dsh-ssh-dataTrigger{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;height:28px;padding:0 10px;border:0.5px solid var(--dsw-alias-border-l3,var(--dsw-alias-border-l2));border-radius:var(--dsw-radius-md,6px);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:20px;cursor:pointer;white-space:nowrap}
+.dsh-ssh-dataTrigger:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+@media (hover:hover){.dsh-ssh-dataTrigger:hover{background:var(--dsw-alias-interactive-bg-hover-solid,var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2)))}}
+.dsh-ssh-dataBackdrop{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--dsw-alias-bg-mask-1,rgba(15,17,21,.45))}
+.dsh-ssh-dataDialog{box-sizing:border-box;display:flex;flex-direction:column;gap:12px;width:min(440px,100%);max-height:calc(100vh - 48px);overflow:auto;padding:20px;border-radius:var(--dsw-radius-lg,10px);background:var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);box-shadow:var(--dsw-elevation-prominent,0 10px 40px rgba(0,0,0,.35));font-size:13px;line-height:20px}
+.dsh-ssh-dataTitle{margin:0;font-size:16px;line-height:24px;font-weight:500}
+.dsh-ssh-dataFacts{display:flex;flex-direction:column;gap:6px}
+.dsh-ssh-dataText{margin:0;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
+.dsh-ssh-dataWarn{color:var(--dsw-alias-state-error-primary)}
+.dsh-ssh-dataPath{margin:0;padding:8px 10px;border-radius:var(--dsw-radius-md,6px);background:var(--dsw-alias-bg-layer-1);font-family:var(--dsw-font-mono,ui-monospace,Consolas,monospace);font-size:12px;line-height:18px;overflow-wrap:anywhere}
+.dsh-ssh-dataFooter{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
+.dsh-ssh-dataButton{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;height:28px;padding:0 12px;border:0.5px solid var(--dsw-alias-border-l3,var(--dsw-alias-border-l2));border-radius:var(--dsw-radius-md,6px);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:20px;cursor:pointer;white-space:nowrap}
+.dsh-ssh-dataButton:disabled{opacity:.6;cursor:default}
+.dsh-ssh-dataButton:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.dsh-ssh-dataButton[data-variant='danger']{border-color:transparent;background:var(--dsw-alias-state-error-primary);color:#fff}
+@media (hover:hover){.dsh-ssh-dataButton:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-solid,var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2)))}.dsh-ssh-dataButton[data-variant='danger']:hover:not(:disabled){background:var(--dsw-alias-state-error-secondary,var(--dsw-alias-state-error-primary))}}
+`.trim()
+
+    /**
+     * A byte count in the largest unit that keeps it readable.
+     * @param value - the count.
+     * @returns the size, such as "12 KB".
+     */
+    function formatBytes(value) {
+      const size = Number.isFinite(value) && value > 0 ? value : 0
+      if (size < 1024) return `${size} B`
+      const units = ['KB', 'MB', 'GB', 'TB']
+      let shown = size / 1024
+      let unit = 0
+      while (shown >= 1024 && unit < units.length - 1) {
+        shown /= 1024
+        unit += 1
+      }
+      return `${shown >= 10 ? Math.round(shown) : shown.toFixed(1)} ${units[unit]}`
+    }
+
+    /** How a failed inspection or deletion is worded; a code this build does not know is named as it is. */
+    const DATA_FAILURES = {
+      network: 'dataNetwork',
+      unreadable: 'dataUnreadable',
+      'not-a-directory': 'dataNotDirectory',
+      'unsafe-directory': 'dataUnsafe',
+      'confirmation-required': 'dataNotConfirmed',
+    }
+
+    /**
+     * The sentence under the directory path: what the directory holds, or that it is not there.
+     * @param info - the inspection answer.
+     * @param t - the translator.
+     * @returns the sentence.
+     */
+    function summaryOf(info, t) {
+      if (info?.exists !== true) return t('dataEmpty')
+      return t(info.fileCount === 1 ? 'dataSummaryOne' : 'dataSummary', {
+        n: info.fileCount ?? 0,
+        size: formatBytes(info.totalBytes ?? 0),
+      })
+    }
+
+    /**
+     * What a refused call says.
+     * @param failure - the `{ ok: false, code, ... }` answer of a Host route.
+     * @param t - the translator.
+     * @returns the sentence.
+     */
+    function failureText(failure, t) {
+      const code = failure?.code ?? 'failed'
+      return t(DATA_FAILURES[code] ?? 'dataFailed', { code })
+    }
+
+    /**
+     * The data-directory control on this plugin's detail page. It sits before the
+     * page's own uninstall control, so the order the person needs is the order the
+     * page shows: delete the data here, then uninstall. The page owns the
+     * uninstall dialog, so this control cannot be part of it.
+     * @param props - `subject` is the open detail page's subject; `t` is the translator.
+     * @returns the control on this plugin's page, and null on every other page.
+     */
+    function DataCleanupAction({ subject, t }) {
+      const own = isRecord(subject) && subject.kind === 'bundle' && isRecord(subject.pkg) && subject.pkg.name === PLUGIN_PACKAGE
+      const [open, setOpen] = useState(false)
+      const [state, setState] = useState({ phase: 'idle' })
+      const closeRef = useRef(null)
+      const cancelRef = useRef(null)
+      const titleId = 'dsh-ssh-data-title'
+
+      // Every opening reads the directory again: the person may have changed it since the page was drawn.
+      useEffect(() => {
+        if (!open) return undefined
+        let current = true
+        setState({ phase: 'loading' })
+        call(DATA_ROUTE).then((answer) => {
+          if (!current) return
+          setState(answer.ok ? { phase: 'ready', info: answer.value } : { phase: 'failed', failure: answer })
+        })
+        return () => {
+          current = false
+        }
+      }, [open])
+
+      // Escape closes the dialog unless a deletion is in flight, which the Host cannot take back.
+      useEffect(() => {
+        if (!open) return undefined
+        /** @param event - a key pressed while the dialog is open. */
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape' || state.phase === 'deleting') return
+          event.stopPropagation()
+          setOpen(false)
+        }
+        document.addEventListener('keydown', onKeyDown, true)
+        return () => document.removeEventListener('keydown', onKeyDown, true)
+      }, [open, state.phase])
+
+      // The safe answer takes the focus; once the directory is deleted or the read failed, the way to close does.
+      useEffect(() => {
+        if (!open) return
+        if (state.phase === 'ready' && state.info?.exists === true) cancelRef.current?.focus()
+        else if (state.phase !== 'deleting') closeRef.current?.focus()
+      }, [open, state.phase])
+
+      /** Ask the Host to delete the directory, and show what it answered. */
+      const remove = () => {
+        setState({ phase: 'deleting', info: state.info })
+        call(DATA_DELETE_ROUTE, { confirm: true }).then((answer) => {
+          setState(answer.ok ? { phase: 'deleted', info: answer.value } : { phase: 'failed', failure: answer })
+        })
+      }
+
+      // This control belongs to this plugin's page; every other detail page renders nothing.
+      if (!own) return null
+
+      const close = () => setOpen(false)
+      const info = state.phase === 'ready' || state.phase === 'deleting' ? state.info : undefined
+      const canDelete = state.phase === 'ready' && state.info?.exists === true
+      return [
+        h('style', { key: 'data-style' }, DATA_CSS),
+        h('button', {
+          key: 'data-trigger',
+          type: 'button',
+          className: 'dsh-ssh-dataTrigger',
+          'aria-haspopup': 'dialog',
+          'aria-expanded': open,
+          onClick: () => setOpen(true),
+        }, t('dataAction')),
+        open ? h('div', {
+          key: 'data-dialog',
+          className: 'dsh-ssh-dataBackdrop',
+          onMouseDown: (event) => {
+            if (event.target === event.currentTarget && state.phase !== 'deleting') close()
+          },
+        },
+        h('div', { className: 'dsh-ssh-dataDialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId },
+          h('h2', { className: 'dsh-ssh-dataTitle', id: titleId }, t('dataTitle')),
+          state.phase === 'loading' ? h('p', { className: 'dsh-ssh-dataText' }, t('dataLoading')) : null,
+          state.phase === 'failed' ? h('p', { className: 'dsh-ssh-dataText dsh-ssh-dataWarn', role: 'alert' }, failureText(state.failure, t)) : null,
+          info === undefined ? null : h('div', { className: 'dsh-ssh-dataFacts' },
+            h('p', { className: 'dsh-ssh-dataText' }, t('dataDirectory')),
+            h('p', { className: 'dsh-ssh-dataPath' }, String(info.directory ?? '')),
+            h('p', { className: 'dsh-ssh-dataText' }, summaryOf(info, t)),
+            info.outside?.length ? h('p', { className: 'dsh-ssh-dataText' }, t('dataOutside', { paths: info.outside.join(', ') })) : null),
+          canDelete ? h('p', { className: 'dsh-ssh-dataText dsh-ssh-dataWarn' }, t('dataWarning')) : null,
+          state.phase === 'deleting' ? h('p', { className: 'dsh-ssh-dataText', role: 'status' }, t('dataDeleting')) : null,
+          state.phase === 'deleted' ? h('p', { className: 'dsh-ssh-dataText', role: 'status' }, t('dataDeleted')) : null,
+          h('div', { className: 'dsh-ssh-dataFooter' },
+            canDelete ? h('button', { type: 'button', className: 'dsh-ssh-dataButton', ref: cancelRef, onClick: close }, t('dataCancel')) : null,
+            canDelete ? h('button', { type: 'button', className: 'dsh-ssh-dataButton', 'data-variant': 'danger', onClick: remove }, t('dataDelete')) : null,
+            canDelete ? null : h('button', { type: 'button', className: 'dsh-ssh-dataButton', ref: closeRef, disabled: state.phase === 'deleting', onClick: close }, t('dataClose'))))) : null,
+      ]
+    }
+
+    /** The editor page: the form, or the file as text when the form cannot show it. */
+    function HostsEditor({ t, load, save, saveText, template }) {
+      const [state, setState] = useState(INITIAL)
+      const update = useCallback((action) => setState((previous) => reduce(previous, action)), [])
+      const view = viewOf(state)
+      const { status, snapshot, drafts, problems, rawText, busy, shown } = state
+      const say = (message) => (message === null || message === undefined ? '' : t(message.key, message.params))
+      // The file picker is hidden; the Import button opens it, so the panel's buttons look alike.
+      const fileInput = useRef(null)
+
+      useEffect(() => {
+        let current = true
+        /** @param answer - what the Host answered, or a refusal to reach it. */
+        const show = (answer) => {
+          if (current) update(answer.ok ? { type: 'loaded', snapshot: answer.value } : { type: 'failed', failure: answer })
+        }
+        load().then(show, () => show({ ok: false, code: 'network' }))
+        return () => {
+          current = false
+        }
+      }, [load, update])
+
+      // A message about a completed save or a refused table withdraws by itself; one about a problem stays.
+      useEffect(() => {
+        if (state.notice === null || !state.notice.auto) return undefined
+        const timer = setTimeout(() => update({ type: 'notice', notice: null }), 8000)
+        return () => clearTimeout(timer)
+      }, [state.notice, update])
+
+      // The focus follows what happened: the first problem of a refused table, the way back after a host was
+      // removed, the alias of a host that was added, copied, imported or put back, or the control to answer a
+      // question with.
+      useEffect(() => {
+        const target = state.focus
+        if (target === null) return undefined
+        document.getElementById(target.id)?.focus()
+        // The request is spent, so nothing moves the focus again until something else happens.
+        update({ type: 'focused' })
+        return undefined
+      }, [state.focus, update])
+
+      // A page closed with unsaved changes asks first, as a form does.
+      useEffect(() => {
+        if (!view.dirty) return undefined
+        /** @param event - the page is about to close. */
+        const ask = (event) => {
+          event.preventDefault()
+          event.returnValue = ''
+        }
+        window.addEventListener('beforeunload', ask)
+        return () => window.removeEventListener('beforeunload', ask)
+      }, [view.dirty])
+
+      /**
+       * Read the file again, replacing what the form shows. Every button leaves while the file is read,
+       * so the focus returns to the control that asked for it once the file is shown, or has failed to be.
+       */
+      const reload = () => {
+        update({ type: 'reading' })
+        const focus = { ready: 'dsh-ssh-reload', failed: 'dsh-ssh-retry' }
+        load().then(
+          (answer) => update(answer.ok ? { type: 'loaded', snapshot: answer.value, focus } : { type: 'failed', failure: answer, focus }),
+          () => update({ type: 'failed', failure: { ok: false, code: 'network' }, focus }),
+        )
+      }
+      /** Send a write to the Host, then show the file it answers with or its refusal. */
+      const writeToHost = async (request) => {
+        update({ type: 'busy', busy: true })
+        const answer = await request.catch(() => ({ ok: false, code: 'network' }))
+        update(answer.ok ? { type: 'saved', snapshot: answer.value } : { type: 'refused', answer })
+      }
+      /**
+       * Offer a file through the system's save dialog, while the panel is busy.
+       * A refused write is reported here; a cancelled dialog says nothing.
+       * @param filename - the name the dialog offers.
+       * @param text - the file's content.
+       * @param failed - the message of a refused write.
+       * @returns the name of the file written, or undefined when nothing was written.
+       */
+      const saveTo = async (filename, text, failed) => {
+        let saved
+        try {
+          saved = await saveAs(filename, text)
+        } catch (error) {
+          update({ type: 'busy', busy: false })
+          update({ type: 'notice', notice: noticeOf(failed, { detail: error?.name ?? 'write error' }) })
+          return undefined
+        }
+        update({ type: 'busy', busy: false })
+        // A cancelled dialog is the person's choice, so it says nothing.
+        return saved.status === 'cancelled' ? undefined : saved.name ?? filename
+      }
+      /** Save the example host file the plugin ships through the system's save dialog. */
+      const downloadTemplate = async () => {
+        update({ type: 'busy', busy: true })
+        const answer = await template().catch(() => ({ ok: false, code: 'network' }))
+        if (!answer.ok) {
+          update({ type: 'refused', answer })
+          return
+        }
+        const { filename, text } = answer.value
+        // An answer without both parts is not the template, whatever its status said.
+        if (typeof filename !== 'string' || filename.trim() === '' || typeof text !== 'string') {
+          update({ type: 'refused', answer: { ok: false, code: 'unreadable' } })
+          return
+        }
+        const name = await saveTo(filename, text, 'templateSaveFailed')
+        if (name !== undefined) update({ type: 'notice', notice: noticeOf('templateSaved', { name }) })
+      }
+      /** Export the hosts the form shows as a host file, through the system's save dialog. */
+      const exportHosts = async () => {
+        const text = exportTextOf(snapshot, drafts)
+        // A file is keyed by alias, so hosts without one, or two with the same, cannot all be written.
+        if (text === null) {
+          update({ type: 'notice', notice: noticeOf('exportInvalid') })
+          return
+        }
+        update({ type: 'busy', busy: true })
+        const name = await saveTo(EXPORT_FILENAME, text, 'exportSaveFailed')
+        if (name !== undefined) update({ type: 'notice', notice: noticeOf('exported', { count: drafts.length, name }) })
+      }
+      /** Import the hosts of a JSON file the person chooses into the form; saving writes them to the file. */
+      const importFile = async (event) => {
+        const file = event.target.files?.[0]
+        // The same file can be chosen again after it was refused, and picking one is not a save.
+        event.target.value = ''
+        if (file === undefined) return
+        // A file larger than a table the Host accepts cannot be saved, so it is not read.
+        if (file.size > MAX_IMPORT_BYTES) {
+          update({ type: 'notice', notice: noticeOf('importTooLarge') })
+          return
+        }
+        let text
+        try {
+          text = await file.text()
+        } catch {
+          update({ type: 'notice', notice: noticeOf('importUnreadable') })
+          return
+        }
+        const result = importedOf(text)
+        if (!result.ok) {
+          update({ type: 'notice', notice: noticeOf(result.code, { name: result.name }) })
+          return
+        }
+        update({ type: 'import', entries: result.entries })
+      }
+
+      /** The problem under one field of one host, if any: one the Host reported, or one the form sees itself. */
+      const local = localProblemsOf(drafts)
+      const problemIn = (key, field) => [...problems, ...local].find((problem) => problem.key === key && problem.field === field) ?? null
+
+      /**
+       * One text or secret field of a host.
+       * @param draft - the host.
+       * @param field - the field's name.
+       * @param options - a placeholder, the input mode, and whether the value is a secret, the file needs
+       *   the field, or the value is a short number.
+       */
+      const input = (draft, field, { secret = false, required = false, narrow = false, placeholder = '', inputMode } = {}) => {
+        const id = idOf(draft.key, field)
+        const problemId = problemIdOf(draft.key, field)
+        const problem = problemIn(draft.key, field)
+        const revealed = shown[id] === true
+        const label = t(`field.${field}`)
+        const control = h('input', {
+          id,
+          className: 'dsh-ssh-input',
+          type: secret && !revealed ? 'password' : 'text',
+          value: draft[field],
+          placeholder,
+          inputMode,
+          autoComplete: secret ? 'new-password' : 'off',
+          spellCheck: false,
+          'data-invalid': problem ? 'true' : undefined,
+          'data-narrow': narrow ? 'true' : undefined,
+          'aria-invalid': problem ? 'true' : undefined,
+          'aria-required': required ? 'true' : undefined,
+          'aria-describedby': problem ? problemId : undefined,
+          disabled: busy,
+          onChange: (event) => update({ type: 'edit', key: draft.key, field, value: event.target.value }),
+        })
+        return h(Field, { id, label, required, problemId, problem: problem ? textOfProblem(t, problem) : null },
+          // The way to see a secret sits inside its field, so that the field lines up with the others.
+          secret ? h('div', { className: 'dsh-ssh-secret' }, control, h('button', {
+            type: 'button',
+            className: 'dsh-ssh-reveal',
+            'aria-pressed': revealed,
+            'aria-label': revealed ? t('hideField', { field: label }) : t('showField', { field: label }),
+            disabled: busy,
+            onClick: () => update({ type: 'show', id }),
+          }, revealed ? t('hide') : t('show'))) : control)
+      }
+
+      /** One host of the list. */
+      const host = (draft) => {
+        const viaId = idOf(draft.key, 'via')
+        const viaProblemId = problemIdOf(draft.key, 'via')
+        const viaProblem = problemIn(draft.key, 'via')
+        const aliasId = idOf(draft.key, 'alias')
+        const options = view.jump[draft.key] ?? []
+        const name = draft.alias.trim()
+        const entryProblem = problems.find((problem) => problem.key === draft.key && problem.field === 'entry') ?? null
+        // A problem in a root field is shown beside the su box while su is off and the field is not drawn.
+        const hiddenRoot = draft.su ? [] : problems.filter((problem) => problem.key === draft.key && (problem.field === 'rootPassword' || problem.field === 'rootUsername'))
+        return h('li', { key: draft.key, className: 'dsh-ssh-host' },
+          h('div', { className: 'dsh-ssh-hostBody', role: 'group', 'aria-labelledby': aliasId },
+            h('div', { className: 'dsh-ssh-hostHead' },
+              h('div', { className: 'dsh-ssh-alias' }, input(draft, 'alias', { required: true, placeholder: t('aliasPlaceholder') })),
+              h('div', { className: 'dsh-ssh-hostActions' },
+                h(Button, {
+                  disabled: !view.canCopy,
+                  label: name !== '' ? t('copyHost', { name }) : t('copyHostUntitled'),
+                  onClick: () => update({ type: 'copy', key: draft.key, now: Date.now() }),
+                }, t('copy')),
+                h(Button, {
+                  variant: 'danger',
+                  disabled: busy,
+                  label: name !== '' ? t('remove', { name }) : t('removeUntitled'),
+                  onClick: () => update({ type: 'remove', key: draft.key }),
+                }, t('removeShort')))),
+            entryProblem ? h('p', { className: 'dsh-ssh-problem' }, textOfProblem(t, entryProblem)) : null,
+            // Where the host is: its address takes the room, its port is a short number.
+            h('div', { className: 'dsh-ssh-grid' },
+              input(draft, 'host', { required: true }),
+              input(draft, 'port', { narrow: true, placeholder: t('portPlaceholder'), inputMode: 'numeric' })),
+            // The account the session is opened with.
+            h('div', { className: 'dsh-ssh-grid' },
+              input(draft, 'username', { required: true }),
+              input(draft, 'password', { required: true, secret: true })),
+            h('label', { className: 'dsh-ssh-check' },
+              h('input', {
+                type: 'checkbox',
+                checked: draft.su,
+                'aria-describedby': hiddenRoot.length === 0 ? undefined : hiddenRoot.map((problem) => problemIdOf(draft.key, problem.field)).join(' '),
+                disabled: busy,
+                onChange: () => update({ type: 'edit', key: draft.key, field: 'su', value: !draft.su }),
+              }),
+              t('su')),
+            ...hiddenRoot.map((problem) => h('p', { key: problem.field, id: problemIdOf(draft.key, problem.field), className: 'dsh-ssh-problem' }, textOfProblem(t, problem))),
+            draft.su ? h('div', { className: 'dsh-ssh-grid' },
+              input(draft, 'rootUsername', { placeholder: t('rootUsernamePlaceholder') }),
+              input(draft, 'rootPassword', { required: true, secret: true })) : null,
+            // How the connection reaches the host, and how the su prompt is told apart.
+            h('div', { className: 'dsh-ssh-grid' },
+              h(Field, { id: viaId, label: t('field.via'), problemId: viaProblemId, problem: viaProblem ? textOfProblem(t, viaProblem) : null },
+                h('div', { className: 'dsh-ssh-select' },
+                  h('select', {
+                    id: viaId,
+                    className: 'dsh-ssh-input',
+                    value: draft.via.trim(),
+                    'data-invalid': viaProblem ? 'true' : undefined,
+                    'aria-invalid': viaProblem ? 'true' : undefined,
+                    'aria-describedby': viaProblem ? viaProblemId : undefined,
+                    disabled: busy,
+                    onChange: (event) => update({ type: 'edit', key: draft.key, field: 'via', value: event.target.value }),
+                  }, [
+                    h('option', { key: ' ', value: '' }, t('viaNone')),
+                    ...options.map((alias) => h('option', { key: alias, value: alias }, alias)),
+                  ]))),
+              input(draft, 'suPromptPattern', { placeholder: t('suPromptPatternPlaceholder') }))))
+      }
+
+      let body = null
+      if (view.raw) {
+        // The file as text, with the file's own text to start from.
+        body = h('div', { className: 'dsh-ssh-list' },
+          h('p', { key: 'file', className: 'dsh-ssh-file' }, t('file', { path: view.file.path })),
+          h('p', { key: 'reason', id: 'dsh-ssh-reason', className: 'dsh-ssh-note' }, say(view.reason)),
+          h('textarea', {
+            className: 'dsh-ssh-raw',
+            value: rawText,
+            'aria-label': t('rawLabel'),
+            'aria-describedby': 'dsh-ssh-reason',
+            spellCheck: false,
+            disabled: busy,
+            onChange: (event) => update({ type: 'text', text: event.target.value }),
+          }))
+      } else if (status === 'ready') {
+        body = h('div', { className: 'dsh-ssh-list' },
+          h('p', { key: 'file', className: 'dsh-ssh-file' }, t('file', { path: view.file.path })),
+          view.file.missing ? h('p', { key: 'missing', className: 'dsh-ssh-note' }, t('fileMissing')) : null,
+          h('p', { key: 'su', className: 'dsh-ssh-note' }, t('suNote')),
+          drafts.length === 0 ? h('p', { key: 'empty', className: 'dsh-ssh-note' }, t('noHosts')) : null,
+          drafts.length === 0 ? null : h('ul', { className: 'dsh-ssh-list' }, drafts.map(host)))
+      }
+
+      // The two message regions are in the page from the start, so that only their text changes and a
+      // screen reader announces it: good news and the way back in the first, what needs attention in the
+      // second. An empty region takes no room.
+      const notice = view.notice
+      const goodNews = [
+        notice !== null && notice.level === 'status' ? { text: say(notice.message), tone: 'ok' } : null,
+        view.undoMessage ? { text: say(view.undoMessage), tone: 'note' } : null,
+        view.loading ? { text: say(view.loading), tone: 'note' } : null,
+      ].filter((part) => part !== null)
+      const alertMessage = notice !== null && notice.level === 'alert' ? say(notice.message) : ''
+
+      return h('div', { className: 'dsh-ssh-page' },
+        h('style', null, CSS),
+        // The picker behind the Import button; a file chosen here is read and offered to the form.
+        h('input', {
+          type: 'file',
+          accept: '.json,application/json',
+          ref: fileInput,
+          style: { display: 'none' },
+          tabIndex: -1,
+          'aria-hidden': 'true',
+          onChange: importFile,
+        }),
+        // The panel is a page of its own in the shell's central column: a centred column that scrolls, headed
+        // like the other first-level pages.
+        h('div', { className: 'dsh-ssh-pageScroll' },
+          h('div', { className: 'dsh-ssh-pageContent' },
+            h('div', { className: 'dsh-ssh-head' },
+              h('h1', { className: 'dsh-ssh-title' }, t('title')),
+              view.count ? h('span', { className: 'dsh-ssh-count' }, say(view.count)) : null,
+              view.dirtyMessage ? h('span', { className: 'dsh-ssh-count' }, say(view.dirtyMessage)) : null,
+              h('div', { className: 'dsh-ssh-actions' },
+                view.canTemplate ? h(Button, { id: 'dsh-ssh-template', disabled: busy, onClick: downloadTemplate }, t('template')) : null,
+                view.canImport ? h(Button, { id: 'dsh-ssh-import', disabled: busy, onClick: () => fileInput.current?.click() }, t('import')) : null,
+                view.canExport ? h(Button, { id: 'dsh-ssh-export', disabled: busy, onClick: exportHosts }, t('export')) : null,
+                view.canAdd ? h(Button, { onClick: () => update({ type: 'add' }) }, t('add')) : null,
+                view.canReload ? h(Button, { id: 'dsh-ssh-reload', onClick: () => (view.dirty ? update({ type: 'askReload' }) : reload()) }, t('reload')) : null,
+                status === 'ready' && !view.raw ? h(Button, { variant: 'primary', disabled: !view.canSave, onClick: () => writeToHost(save({ revision: snapshot.revision, ...payloadOf(drafts) })) }, busy ? t('saving') : t('save')) : null,
+                status === 'ready' && view.raw ? h(Button, { variant: 'primary', disabled: !view.canSaveText, onClick: () => writeToHost(saveText({ revision: snapshot.revision, text: rawText })) }, busy ? t('saving') : t('saveText')) : null,
+                status === 'failed' ? h(Button, { id: 'dsh-ssh-retry', onClick: reload }, t('retry')) : null)),
+            h('div', { className: 'dsh-ssh-notice', 'data-level': 'status', role: 'status' },
+              goodNews.length === 0 && !view.undo ? null : h('div', { className: 'dsh-ssh-noticeRow' },
+                ...goodNews.map((part, index) => h('span', { key: index, 'data-tone': part.tone }, part.text)),
+                view.undo ? h(Button, { id: 'dsh-ssh-undo', onClick: () => update({ type: 'undo' }) }, t('undo')) : null)),
+            h('div', { className: 'dsh-ssh-notice', 'data-level': 'alert', role: 'alert' },
+              alertMessage === '' ? null : h('div', { className: 'dsh-ssh-noticeRow' },
+                alertMessage,
+                // The safe answer comes first, in the page and for the keyboard.
+                notice.confirm ? h(Button, { id: 'dsh-ssh-keep', onClick: () => update({ type: 'resume' }) }, t('keepEditing')) : null,
+                notice.confirm ? h(Button, { variant: 'danger', onClick: reload }, t('discardReload')) : null)),
+            body)))
+    }
+
+    /** The sentence for a problem under a field. @param t - the translator. @param problem - the problem. @returns the sentence. */
+    function textOfProblem(t, problem) {
+      return t(`problem.${problem.rule}`, { field: t(`field.${problem.field}`), name: problem.name ?? '' })
+    }
+
+    /**
+     * The sidebar entry's glyph: a terminal window with a prompt, at the size the
+     * sidebar asks for. The row owns the accessible name and the selected state;
+     * the glyph only follows the row's color.
+     * @param props - the square edge the sidebar asks for.
+     * @returns the icon element.
+     */
+    function HostsPanelIcon({ size }) {
+      const edge = typeof size === 'number' ? size : 16
+      return h('svg', {
+        width: edge,
+        height: edge,
+        viewBox: '0 0 16 16',
+        fill: 'none',
+        'aria-hidden': 'true',
+        focusable: 'false',
+      },
+      h('rect', { x: 1.5, y: 2.75, width: 13, height: 10.5, rx: 2.25, stroke: 'currentColor', strokeWidth: 1.4 }),
+      h('path', { d: 'M4.6 6.4 6.4 8l-1.8 1.6', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round' }),
+      h('path', { d: 'M8.6 9.6h3', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round' }))
+    }
+
+    return {
+      /** The form's arithmetic, separate from React so it can be checked without a browser. */
+      hostsEditor: { draftOf, entryOf, payloadOf, fingerprintOf, exportTextOf, keyProblems, localProblemsOf, jumpOptions, copyName, importedOf, saveAs, messageOf, noticeOf, reduce, viewOf, INITIAL, call },
+      /** The data cleanup's arithmetic and wording, likewise without React. */
+      dataCleanup: { formatBytes, summaryOf, failureText },
+      inject: ['slots', 'locale'],
+      /**
+       * Register the dictionary, the editor as a global panel, and the sidebar
+       * entry that opens it.
+       * @param ctx - the browser plugin's context.
+       */
+      apply(ctx) {
+        ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'ssh-session: dictionaries')
+        // The sidebar projects a row's label whenever it renders, so the thunk follows the active language.
+        const label = ctx.locale.bind(NS)
+        const face = {
+          load: () => call(HOSTS_ROUTE),
+          save: (submission) => call(HOSTS_ROUTE, submission),
+          saveText: (submission) => call(HOSTS_TEXT_ROUTE, submission),
+          template: () => call(HOSTS_TEMPLATE_ROUTE),
+        }
+        // The editor is a global panel: the sidebar entry below selects this exact key in the central column.
+        ctx.effect(() => ctx.slots.inject('main', () => ctx.slots.register({
+          name: 'main',
+          key: PANEL_ID,
+          locale: NS,
+          inject: () => face,
+        }, HostsEditor)), 'ssh-session: hosts page')
+        ctx.effect(() => ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+          name: 'sidebar.panellist',
+          id: PANEL_ID,
+          order: PANEL_ORDER,
+          locale: NS,
+          label: () => label('title'),
+        }, HostsPanelIcon)), 'ssh-session: sidebar entry')
+        // The plugin manager owns the uninstall dialog and offers no hook into it. Its detail page
+        // takes head actions from other plugins, so the delete-data control sits beside the uninstall
+        // button instead, and this plugin's page is the only page it draws on.
+        ctx.effect(() => ctx.slots.inject('plugins.detail.actions', () => ctx.slots.register({
+          name: 'plugins.detail.actions',
+          id: 'ssh-session.data',
+          order: 10,
+          locale: NS,
+        }, DataCleanupAction)), 'ssh-session: data cleanup')
+      },
+    }
+  },
+})

@@ -1,0 +1,28 @@
+{
+  "_comment": "Copy this file to ssh-hosts.json in the plugin's data directory ($DSH_HOME/dsh-ssh-session/, which is ~/.dsh/dsh-ssh-session/ unless DSH_HOME is set) or point the plugin's hostsFile setting at it, and fill in your hosts. Only the alias is ever shown to the model. su runs only when rootUsername and rootPassword both have a value; an entry that leaves them out, like vps below, opens the login shell of its own account.",
+  "hosts": {
+    "router": {
+      "host": "192.168.1.1",
+      "port": 22,
+      "username": "admin",
+      "password": "replace-with-the-login-password",
+      "rootUsername": "root",
+      "rootPassword": "replace-with-the-root-password"
+    },
+    "nas": {
+      "host": "192.168.1.20",
+      "port": 22,
+      "username": "ubuntu",
+      "password": "replace-with-the-login-password",
+      "rootUsername": "root",
+      "rootPassword": "replace-with-the-root-password",
+      "via": "router"
+    },
+    "vps": {
+      "host": "10.0.113.10",
+      "port": 22,
+      "username": "root",
+      "password": "replace-with-the-root-password"
+    }
+  }
+}

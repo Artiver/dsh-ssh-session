@@ -1,0 +1,28 @@
+# dsh-ssh-session bundle layer.
+#
+# One isolated `terminals` registry serves the shipped terminal tools and this
+# bundle's SSH backend, so the session stays private to this composition.
+# Do not also enable a composition that mounts `@deepseek-ai/dsh-tool-terminal`
+# (for example the optional terminal bundle): tool names are global, and a
+# second copy would collide with the six `terminal_*` tools.
+#
+# The host file and the trust store live under the harness home, in this
+# package's own directory below it: `$DSH_HOME/dsh-ssh-session` by default,
+# where `$DSH_HOME` is `~/.dsh` unless it is set. Set `hostsFile` or
+# `knownHostsFile` to keep a file elsewhere; a relative path resolves in that
+# directory. Nothing is written into the package directory, which an update
+# removes and reinstalls.
+- insert:
+    - id: ssh-session-terminals
+      name: cordis:group
+      group: true
+      isolate:
+        terminals: true
+      config:
+        - id: ssh-session-registry
+          name: '@deepseek-ai/dsh-terminal'
+        - id: ssh-session-tools
+          name: '@deepseek-ai/dsh-tool-terminal'
+        - id: ssh-session-backend
+          name: 'dsh-ssh-session'
+          config: {}
