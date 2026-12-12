@@ -245,7 +245,10 @@ test('a folder in the place of the host file is reported as a file that cannot b
     status: 500, body: { error: 'read-failed', detail: 'EISDIR' },
   })
   assert.deepEqual([...readdirSync(blocked)].sort(), [])
-  assert.deepEqual(refusalOf(() => saveText(join(directory, 'parent', 'hosts.json'), { revision: null, text: '{"hosts":{}}' })).body.error, 'write-failed')
+  // The first save creates the folder the host file lives in, instead of failing on a missing one.
+  const created = join(directory, 'parent', 'hosts.json')
+  saveText(created, { revision: null, text: '{"hosts":{}}' })
+  assert.equal(readFileSync(created, 'utf8'), '{"hosts":{}}')
 })
 
 test('a temporary file left by an interrupted write is removed with the routes', (t) => {
@@ -312,6 +315,15 @@ test('a new host file is readable by its owner only, and a replaced one keeps it
   chmodSync(file, 0o640)
   saveEntries(file, { revision: readForEditor(file).revision, entries: [{ alias: 'nas', entry: VALID }] })
   assert.equal(statSync(file).mode & 0o777, 0o640)
+})
+
+test('the first save creates the host file\'s directory, for its owner only', { skip: process.platform === 'win32' }, (t) => {
+  const { directory } = directoryWith(t)
+  // The default host file sits in the plugin's directory below the harness home, which the first save creates.
+  const file = join(directory, 'home', 'dsh-ssh-session', 'ssh-hosts.json')
+  saveEntries(file, { revision: null, entries: [{ alias: 'nas', entry: VALID }] })
+  assert.equal(readForEditor(file).exists, true)
+  assert.equal(statSync(join(directory, 'home', 'dsh-ssh-session')).mode & 0o777, 0o700)
 })
 
 test('the routes read and write the file for the browser and answer a refusal with its status', async (t) => {

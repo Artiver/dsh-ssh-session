@@ -139,7 +139,8 @@ test('the alias reader does not remember a file it could not read, so a repair i
   t.after(() => rmSync(directory, { recursive: true, force: true }))
   const file = join(directory, 'hosts.json')
   const read = aliasReader()
-  assert.throws(() => read(file), /cannot read the SSH host file/)
+  // A file that is not there yet is an installation with no hosts, which the reader marks as such.
+  assert.throws(() => read(file), (error) => error.missing === true && /cannot read the SSH host file/.test(error.message))
   writeLater(file, JSON.stringify({ hosts: { nas: VALID } }))
   assert.deepEqual(read(file).aliases, ['nas'])
   writeLater(file, '{"hosts": [')

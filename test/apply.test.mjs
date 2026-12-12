@@ -68,7 +68,8 @@ function harness(t, { connection } = {}) {
     },
     ...(connection === undefined ? {} : { connection }),
   }
-  return { ctx, hostsFile: join(directory, 'hosts.json'), state }
+  const config = { hostsFile: join(directory, 'hosts.json'), knownHostsFile: join(directory, 'known-hosts.json') }
+  return { ctx, config, state }
 }
 
 /** @param state - what a harness recorded. @returns the registered backend types. */
@@ -78,11 +79,11 @@ const types = (state) => state.backends.map((backend) => backend.type)
 const guidanceNow = (state) => state.sections[0].text()
 
 test('the host file is checked on demand, and on a timer only when one is configured', async (t) => {
-  assert.equal(resolveConfig({}, tmpdir()).hostsRescanMs, 0)
-  const { ctx, hostsFile, state } = harness(t)
-  apply(ctx, { hostsFile })
+  assert.equal(resolveConfig({}).hostsRescanMs, 0)
+  const { ctx, config, state } = harness(t)
+  apply(ctx, config)
   assert.deepEqual(types(state), [])
-  writeLater(hostsFile, hostTable(['nas']))
+  writeLater(config.hostsFile, hostTable(['nas']))
   // Nothing polls: the file is read when the guidance is resolved.
   await new Promise((resolve) => setTimeout(resolve, 60))
   assert.deepEqual(types(state), [])
@@ -90,8 +91,8 @@ test('the host file is checked on demand, and on a timer only when one is config
   assert.deepEqual(types(state), ['ssh/nas'])
 
   const timed = harness(t)
-  apply(timed.ctx, { hostsFile: timed.hostsFile, hostsRescanMs: 20 })
-  writeLater(timed.hostsFile, hostTable(['router']))
+  apply(timed.ctx, { ...timed.config, hostsRescanMs: 20 })
+  writeLater(timed.config.hostsFile, hostTable(['router']))
   const deadline = Date.now() + 5_000
   while (types(timed.state).length === 0 && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 20))
@@ -100,53 +101,57 @@ test('the host file is checked on demand, and on a timer only when one is config
 })
 
 test('the guidance is registered once and offers a host added after startup at the next model step', (t) => {
-  const { ctx, hostsFile, state } = harness(t)
-  writeLater(hostsFile, hostTable(['nas']))
-  apply(ctx, { hostsFile })
+  const { ctx, config, state } = harness(t)
+  writeLater(config.hostsFile, hostTable(['nas']))
+  apply(ctx, config)
   assert.equal(state.sections.length, 1)
   assert.deepEqual(types(state), ['ssh/nas'])
   assert.match(guidanceNow(state), /Configured hosts: "ssh\/nas"\./)
 
-  writeLater(hostsFile, hostTable(['nas', 'router']))
+  writeLater(config.hostsFile, hostTable(['nas', 'router']))
   assert.match(guidanceNow(state), /Configured hosts: "ssh\/nas", "ssh\/router"\./)
   assert.deepEqual(types(state), ['ssh/nas', 'ssh/router'])
   assert.equal(state.sections.length, 1)
 })
 
 test('a host removed from the file can no longer be opened', (t) => {
-  const { ctx, hostsFile, state } = harness(t)
-  writeLater(hostsFile, hostTable(['nas', 'router']))
-  apply(ctx, { hostsFile })
-  writeLater(hostsFile, hostTable(['router']))
+  const { ctx, config, state } = harness(t)
+  writeLater(config.hostsFile, hostTable(['nas', 'router']))
+  apply(ctx, config)
+  writeLater(config.hostsFile, hostTable(['router']))
   assert.match(guidanceNow(state), /Configured hosts: "ssh\/router"\./)
   assert.deepEqual(types(state), ['ssh/router'])
 })
 
-test('a missing or broken host file is logged once per change and never breaks the guidance', (t) => {
-  const { ctx, hostsFile, state } = harness(t)
-  apply(ctx, { hostsFile })
+test('a missing host file is not reported, and a broken one is logged once per change', (t) => {
+  const { ctx, config, state } = harness(t)
+  apply(ctx, config)
   assert.match(guidanceNow(state), /Configured hosts: none yet\./)
   guidanceNow(state)
-  assert.deepEqual(state.warnings, ['ssh-session: cannot read the SSH host file (ENOENT); no SSH host can be opened until the file is fixed'])
+  // No file yet is an installation with no hosts configured, not a problem.
+  assert.deepEqual(state.warnings, [])
 
-  writeLater(hostsFile, hostTable(['nas']))
+  writeLater(config.hostsFile, hostTable(['nas']))
   assert.match(guidanceNow(state), /Configured hosts: "ssh\/nas"\./)
   guidanceNow(state)
-  assert.equal(state.warnings.length, 1)
+  assert.deepEqual(state.warnings, [])
 
-  writeLater(hostsFile, '{"hosts": [')
+  writeLater(config.hostsFile, '{"hosts": [')
   assert.match(guidanceNow(state), /Configured hosts: none yet\./)
   guidanceNow(state)
-  assert.deepEqual(state.warnings, [
-    'ssh-session: cannot read the SSH host file (ENOENT); no SSH host can be opened until the file is fixed',
-    'ssh-session: the SSH host file is not valid JSON; no SSH host can be opened until the file is fixed',
-  ])
+  assert.deepEqual(state.warnings, ['ssh-session: the SSH host file is not valid JSON; no SSH host can be opened until the file is fixed'])
+
+  // Removing the file again is not a new problem either.
+  rmSync(config.hostsFile)
+  assert.match(guidanceNow(state), /Configured hosts: none yet\./)
+  guidanceNow(state)
+  assert.equal(state.warnings.length, 1)
 })
 
 test('an invalid entry is logged when it appears and not at every check', (t) => {
-  const { ctx, hostsFile, state } = harness(t)
-  writeLater(hostsFile, JSON.stringify({ hosts: { nas: ENTRY, broken: { ...ENTRY, password: '' } } }))
-  apply(ctx, { hostsFile })
+  const { ctx, config, state } = harness(t)
+  writeLater(config.hostsFile, JSON.stringify({ hosts: { nas: ENTRY, broken: { ...ENTRY, password: '' } } }))
+  apply(ctx, config)
   assert.deepEqual(types(state), ['ssh/nas'])
   assert.deepEqual(state.warnings, ['ssh-session: hosts[broken].password must be a non-empty string; that host cannot be opened'])
   guidanceNow(state)
@@ -157,7 +162,7 @@ test('an invalid entry is logged when it appears and not at every check', (t) =>
 test('the host-file editor is served where the Web connection is, and what it writes is registered at once', async (t) => {
   // Without the Web GUI the plugin asks for the connection and stays a backend only.
   const plain = harness(t)
-  apply(plain.ctx, { hostsFile: plain.hostsFile })
+  apply(plain.ctx, plain.config)
   assert.deepEqual(plain.state.injections, [['connection']])
 
   // The Web connection keeps one route per path, and refuses a second one on the same path.
@@ -168,7 +173,7 @@ test('the host-file editor is served where the Web connection is, and what it wr
     return () => routes.delete(route.path)
   } } }
   const web = harness(t, { connection })
-  apply(web.ctx, { hostsFile: web.hostsFile })
+  apply(web.ctx, web.config)
   assert.deepEqual([...routes.keys()].sort(), ['/api/ssh-session.hosts', '/api/ssh-session.hosts.template', '/api/ssh-session.hosts.text'])
 
   const saved = await routes.get('/api/ssh-session.hosts').fetch(new Request('http://127.0.0.1/api/ssh-session.hosts', {

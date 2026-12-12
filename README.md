@@ -33,7 +33,7 @@ dsh-ssh-session（Host 插件）        为每个主机别名注册一个 ssh/<�
 1. 把 `dsh-ssh-session-0.1.0.zip` 解压到一个固定位置，例如 `C:\dsh-plugins\`，得到 `C:\dsh-plugins\dsh-ssh-session`。DSH 会一直引用这个目录，不要放在临时文件夹里，也不要在安装后移动。
 2. 在 DSH 的 **插件**（Plugins）页面选择 **添加插件**（Add plugin），选中 `dsh-ssh-session` 目录。
 3. 在插件列表里确认 `dsh-ssh-session` 已启用，它包含的三行 `@deepseek-ai/dsh-terminal`、`@deepseek-ai/dsh-tool-terminal` 和 `dsh-ssh-session` 也都已启用。如果界面提示需要重启，重启 DSH。
-4. 填写主机：在 DSH 的左侧栏里点击 **SSH 主机**，在打开的页面里添加主机（见[在界面中编辑主机](#在界面中编辑主机)）；需要从示例开始时，点页面顶部的 **模板**，填好后用 **导入** 读回。也可以把 `ssh-hosts.example.json` 复制为 `ssh-hosts.json` 并编辑。
+4. 填写主机：在 DSH 的左侧栏里点击 **SSH 主机**，在打开的页面里添加主机（见[在界面中编辑主机](#在界面中编辑主机)）；需要从示例开始时，点页面顶部的 **模板**，填好后用 **导入** 读回。也可以把 `ssh-hosts.example.json` 复制为 `ssh-hosts.json` 放进数据目录再编辑（位置见[文件放在哪里](#文件放在哪里)）。
 5. 新建会话，输入例如：“打开到 nas 的 SSH 会话，看看磁盘占用。”
 
 也可以在 DSH 会话里让智能体用 `plugin_manager` 的 `install_bundle` 安装这个目录。
@@ -60,11 +60,28 @@ npm run pack
 | `--no-install` | 不联网安装依赖，改为复制插件目录里已有的 `node_modules` |
 | `--no-test` | 不在副本里运行测试 |
 
-主机文件 `ssh-hosts.json` 和信任库 `known-hosts.json` 不会被复制，放在插件目录里也不会进入压缩包。
+主机文件 `ssh-hosts.json` 和信任库 `known-hosts.json` 不放在插件目录里，见[文件放在哪里](#文件放在哪里)；即使有人把它们放在插件目录，也不会进入压缩包。
+
+## 文件放在哪里
+
+主机文件和信任库都放在 DSH 的数据目录下，和官方插件一样：
+
+| 文件 | 位置 |
+| --- | --- |
+| 主机文件 | `$DSH_HOME/dsh-ssh-session/ssh-hosts.json` |
+| 信任库 | `$DSH_HOME/dsh-ssh-session/known-hosts.json` |
+
+`$DSH_HOME` 就是 DSH 的用户数据根目录，默认是 `~/.dsh`（Windows 上是 `C:\Users\<用户名>\.dsh`），设置了 `DSH_HOME` 环境变量时以它为准；空白值当作没有设置。目录在第一次保存时自动创建，只有属主能进入（`0700`），主机文件只有属主能读写（`0600`）。
+
+不放在插件目录里，有三个原因：
+
+- 以本地目录方式添加的 bundle 是按链接安装的，插件目录其实就是你的源码目录，放进去等于把密码写进了工作区；
+- 插件升级或重装会删掉原来的包目录再装新的，放在里面的文件会随之丢失；
+- 包目录是 pnpm 管理的安装产物，不是用户数据该待的地方。
 
 ## 主机文件
 
-把 `ssh-hosts.example.json` 复制为 `ssh-hosts.json`（与插件同目录），或者用 `hostsFile` 指向另一个文件，也可以从侧边栏打开 **SSH 主机** 直接添加。插件在启动时和每次请求模型之前检查这个文件，内容有变化才重新读取，新增主机不需要重新加载。
+主机文件默认是 `$DSH_HOME/dsh-ssh-session/ssh-hosts.json`，可以从侧边栏打开 **SSH 主机** 直接添加（文件不存在时保存会创建它和它的目录），也可以把一个 `ssh-hosts.example.json` 的副本放到那里照着填，或者用 `hostsFile` 指向另一个文件。插件在启动时和每次请求模型之前检查这个文件，内容有变化才重新读取，新增主机不需要重新加载。
 
 ```json
 {
@@ -131,11 +148,11 @@ npm run pack
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
-| `hostsFile` | 插件目录下的 `ssh-hosts.json` | 主机文件路径，相对路径相对于插件目录 |
+| `hostsFile` | `$DSH_HOME/dsh-ssh-session/ssh-hosts.json` | 主机文件路径，相对路径相对于这个数据目录 |
 | `hostsRescanMs` | `0` | 可选的定时检查间隔（毫秒）。默认只按需检查；填正数时另外每隔这段时间检查一次主机文件 |
 | `approval` | `never` | `always` 时每个会话打开前先询问用户 |
 | `hostKeyPolicy` | `tofu` | 首次连接记录主机指纹；`strict` 拒绝未知主机。指纹变化总是拒绝 |
-| `knownHostsFile` | `$DSH_HOME/state/dsh-ssh-session/known-hosts.json` | 信任库 |
+| `knownHostsFile` | `$DSH_HOME/dsh-ssh-session/known-hosts.json` | 信任库，相对路径的规则同上 |
 | `cols`、`rows` | `160`、`40` | 远端终端的大小 |
 | `connectTimeoutMs`、`suPromptTimeoutMs` | `20000`、`30000` | 连接超时、等待 `su` 密码提示的时限 |
 | `promptTailGraceMs`、`idleSilenceMs`、`markerIdleMs`、`timeoutMs` | `150`、`2000`、`10000`、`30000` | 一次发送的返回时机 |
@@ -157,7 +174,7 @@ npm run pack
 - 会话里的每条命令都以 root 身份在远端执行。需要逐个确认时设置 `approval: always`。
 - SSH 连接由 DSH 的 Host 进程发起，不经过会话的本地沙箱。会话的沙箱模式只约束本地命令，对远端没有作用。
 - 智能体发送的文本和返回的输出都记录在会话日志里。远端 shell 打印的内容（包括显示主机名的提示符）对智能体可见。
-- 主机文件是明文的。请把它放在模型文件工具读不到的位置，或者至少不要提交到版本库（本目录的 `.gitignore` 已忽略 `ssh-hosts.json`）。
+- 主机文件是明文的。它放在 DSH 的数据目录里（不在工作区里，模型的文件工具默认读不到那里），权限是只有属主可读写。请不要把它复制进版本库；也不要把它放到工作区里，否则模型的文件工具或一次提交就可能带走它。
 - **SSH 主机** 面板把密码送到浏览器里显示。读取和写入主机文件的路由只接受带 DSH 登录凭据的请求，本机的其他程序和模型使用的工具都没有这种凭据。DSH 的启动链接（带 `token` 的地址）可以换取同样的凭据，所以不要让模型看到它。
 - **导出** 写出的文件和主机文件一样是明文的。请在保存对话框里选择合适的位置，不要提交到版本库。
 
@@ -173,7 +190,7 @@ npm run pack
 
 | 现象 | 处理方法 |
 | --- | --- |
-| 模型说没有可用的 SSH 主机 | `ssh-hosts.json` 不存在或内容有误。查看 DSH 日志里的 `ssh-session` 警告，修改后从下一次模型请求起生效，不需要重新加载。 |
+| 模型说没有可用的 SSH 主机 | 主机文件（默认 `$DSH_HOME/dsh-ssh-session/ssh-hosts.json`）不存在或内容有误。不存在时打开 **SSH 主机** 保存一次即可；内容有误时查看 DSH 日志里的 `ssh-session` 警告（文件不存在不算问题，不会记日志），修改后从下一次模型请求起生效，不需要重新加载。 |
 | 打开会话时报 `the host key is not trusted` | 主机指纹与首次连接时记录的不一致，或者 `hostKeyPolicy` 是 `strict`。确认主机没有被冒充后，删除 `knownHostsFile` 里对应的条目。 |
 | 打开会话时报 `su rejected the root password` 或 `the host rejected the login account or password` | 检查主机文件里对应别名的密码。插件不会重试。 |
 | 打开会话时报 `the ssh2 module is not installed` | 插件目录里没有 `node_modules`。使用完整的安装包，或在插件目录运行 `npm install --omit=dev`。 |

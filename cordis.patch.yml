@@ -6,8 +6,12 @@
 # (for example the optional terminal bundle): tool names are global, and a
 # second copy would collide with the six `terminal_*` tools.
 #
-# The backend reads `ssh-hosts.json` beside the plugin by default; set
-# `hostsFile` to another path to keep the host table elsewhere.
+# The host file and the trust store live under the harness home, in this
+# package's own directory below it: `$DSH_HOME/dsh-ssh-session` by default,
+# where `$DSH_HOME` is `~/.dsh` unless it is set. Set `hostsFile` or
+# `knownHostsFile` to keep a file elsewhere; a relative path resolves in that
+# directory. Nothing is written into the package directory, which an update
+# removes and reinstalls.
 - insert:
     - id: ssh-session-terminals
       name: cordis:group

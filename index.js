@@ -10,47 +10,54 @@
  * It imports nothing from the DSH installation: services arrive through
  * `inject`, and the six tools are the shipped `dsh-tool-terminal` plugin row.
  *
+ * The host file and the trust store live under the harness home, in the
+ * package's own directory below it (`$DSH_HOME/dsh-ssh-session` by default),
+ * and never in the package directory: see `lib/paths.js`.
+ *
  * Where a Web GUI is served, the Host half also answers the editor that edits
  * the host file on the plugin's page; that editor is the package's browser half
  * (`client.js`).
  * @module dsh-ssh-session
  */
 import { homedir } from 'node:os'
-import { dirname, join, resolve, sep } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { SshBackend } from './lib/backend.js'
 import { registerHostRoutes } from './lib/host-editor.js'
 import { aliasReader } from './lib/hosts.js'
+import { dataDirectory, expandHome } from './lib/paths.js'
 
 /** Cordis plugin name. */
 export const name = 'ssh-session'
 /** The terminal registry that receives the backends and the prompt sections that carry the guidance. */
 export const inject = ['terminals', 'systemPrompt']
 
-const DSH_HOME = process.env.DSH_HOME ?? join(homedir(), '.dsh')
 const POSITIVE_INTEGERS = [
   'hostsRescanMs', 'connectTimeoutMs', 'suPromptTimeoutMs',
   'promptTailGraceMs', 'idleSilenceMs', 'markerIdleMs', 'timeoutMs', 'maxReadBytes', 'cols', 'rows', 'scrollbackLines', 'scrollbackMaxBytes',
 ]
 
-/** @param value - a path that may start with "~". @returns the absolute path. */
-export function expandPath(value) {
-  const home = value === '~' ? homedir() : value.startsWith(`~${sep}`) || value.startsWith('~/') ? join(homedir(), value.slice(2)) : value
-  return resolve(home)
-}
-
 /**
  * Apply defaults and reject settings that could not work.
+ *
+ * The host file and the trust store belong to the harness home, one directory
+ * per package: a bundle added from a development directory is a link into the
+ * source tree, an update removes and reinstalls the package, and a package is a
+ * pnpm artifact either way. A relative path resolves against that data
+ * directory, so no configuration of this plugin can put a file back into the
+ * package directory by accident.
  * @param raw - the plugin row's `config`.
- * @param here - plugin directory; a relative `hostsFile` resolves against it.
+ * @param options - `env` and `home` that locate the data directory; the running
+ *   process's by default.
  * @returns the resolved configuration.
  * @throws Error naming the first invalid field.
  */
-export function resolveConfig(raw, here) {
+export function resolveConfig(raw = {}, { env = process.env, home = homedir() } = {}) {
+  const directory = dataDirectory(env, home)
   const config = {
-    hostsFile: join(here, 'ssh-hosts.json'),
+    hostsFile: join(directory, 'ssh-hosts.json'),
     hostsRescanMs: 0,
-    knownHostsFile: join(DSH_HOME, 'state', 'dsh-ssh-session', 'known-hosts.json'),
+    knownHostsFile: join(directory, 'known-hosts.json'),
     hostKeyPolicy: 'tofu',
     approval: 'never',
     cols: 160,
@@ -70,8 +77,8 @@ export function resolveConfig(raw, here) {
   for (const field of ['hostsFile', 'knownHostsFile']) {
     if (typeof config[field] !== 'string' || config[field].trim() === '') throw new Error(`ssh-session: ${field} must be a non-empty path`)
   }
-  config.hostsFile = resolve(here, expandPath(config.hostsFile))
-  config.knownHostsFile = resolve(expandPath(config.knownHostsFile))
+  config.hostsFile = resolve(directory, expandHome(config.hostsFile, home))
+  config.knownHostsFile = resolve(directory, expandHome(config.knownHostsFile, home))
   if (config.hostKeyPolicy !== 'tofu' && config.hostKeyPolicy !== 'strict') throw new Error('ssh-session: hostKeyPolicy must be "tofu" or "strict"')
   if (config.approval !== 'always' && config.approval !== 'never') throw new Error('ssh-session: approval must be "always" or "never"')
   for (const field of POSITIVE_INTEGERS) {
@@ -126,7 +133,7 @@ async function requestApproval(ctx, agent, reason, signal) {
  */
 export function apply(ctx, raw = {}) {
   const here = dirname(fileURLToPath(import.meta.url))
-  const config = resolveConfig(raw, here)
+  const config = resolveConfig(raw)
   config.moduleDirs = [
     join(here, 'node_modules'),
     process.env.DSH_PROFILE_DIR === undefined ? undefined : join(process.env.DSH_PROFILE_DIR, 'node_modules'),
@@ -159,7 +166,9 @@ export function apply(ctx, raw = {}) {
       result = currentAliases(config.hostsFile)
     } catch (error) {
       result = { aliases: [], problems: [] }
-      issues.push(`${error.message}; no SSH host can be opened until the file is fixed`)
+      // A file that is not there yet is an installation with no hosts configured: the panel creates it
+      // on the first save, so there is nothing to report. A file that is there and unreadable is.
+      if (error?.missing !== true) issues.push(`${error.message}; no SSH host can be opened until the file is fixed`)
     }
     for (const problem of result.problems) issues.push(`${problem}; that host cannot be opened`)
     // A problem is logged when it appears or changes, not at every check.
