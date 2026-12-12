@@ -307,7 +307,7 @@ window.__ModuleLoader__.load({
 .dsh-ssh-field{display:flex;flex-direction:column;gap:6px;min-width:0}
 .dsh-ssh-label{font-size:12px;line-height:16px;color:var(--dsw-alias-label-secondary)}
 .dsh-ssh-required{margin-left:3px}
-.dsh-ssh-input{box-sizing:border-box;flex:1 1 auto;min-width:0;height:32px;padding:0 10px;border:0.5px solid var(--dsw-alias-border-l4,var(--dsw-alias-border-l2));border-radius:var(--dsw-radius-md,6px);font:inherit;font-size:14px;line-height:22px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);transition:border-color .12s ease}
+.dsh-ssh-input{box-sizing:border-box;flex:none;min-width:0;height:32px;padding:0 10px;border:0.5px solid var(--dsw-alias-border-l4,var(--dsw-alias-border-l2));border-radius:var(--dsw-radius-md,6px);font:inherit;font-size:14px;line-height:22px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);transition:border-color .12s ease}
 .dsh-ssh-input[data-narrow='true']{max-width:120px}
 .dsh-ssh-input:focus{outline:none;border-color:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary))}
 .dsh-ssh-input:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary));outline-offset:1px}
