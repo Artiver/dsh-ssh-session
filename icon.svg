@@ -1,5 +1,4 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="SSH sessions">
-  <rect width="64" height="64" fill="#1f2937"/>
   <rect x="8" y="14" width="48" height="36" rx="6" fill="none" stroke="#60a5fa" stroke-width="2.5"/>
   <path d="M17 25l7 7-7 7" fill="none" stroke="#34d399" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
   <path d="M29 39h12" fill="none" stroke="#e5e7eb" stroke-width="3.5" stroke-linecap="round"/>
