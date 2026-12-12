@@ -52,13 +52,13 @@ allowBuilds:
 
 然后重新运行同一条 `dsh plugin add`。这是 pnpm 对所有带安装脚本的依赖的统一策略，不是本插件额外要求的步骤；批准后 `ssh2` 会正常自动安装，不需要手动放 `node_modules`，也不需要本机有编译器（编译失败时 ssh2 的安装脚本仍然成功退出）。
 
-> 刚发布 24 小时内的版本可能不会被动选中（pnpm 的 `minimumReleaseAge`）。要立刻验证新版本，写明确版本号：`dsh plugin --profile web add dsh-ssh-session@0.1.0`。
+> 刚发布 24 小时内的版本可能不会被动选中（pnpm 的 `minimumReleaseAge`）。要立刻验证新版本，写明确版本号：`dsh plugin --profile web add dsh-ssh-session@0.1.1`。
 
 ### 从安装包或目录安装（离线）
 
 没有 npm 网络时，用 `npm run pack` 生成的 zip，或直接把源码目录指给 DSH：
 
-1. 把 `dsh-ssh-session-0.1.0.zip` 解压到一个固定位置，例如 `C:\dsh-plugins\`，得到 `C:\dsh-plugins\dsh-ssh-session`。DSH 会一直引用这个目录，不要放在临时文件夹里，也不要在安装后移动。
+1. 把 `dsh-ssh-session-0.1.1.zip` 解压到一个固定位置，例如 `C:\dsh-plugins\`，得到 `C:\dsh-plugins\dsh-ssh-session`。DSH 会一直引用这个目录，不要放在临时文件夹里，也不要在安装后移动。
 2. 在 DSH 的 **插件**（Plugins）页面选择 **添加插件**（Add plugin），选中 `dsh-ssh-session` 目录。
 3. 在插件列表里确认 `dsh-ssh-session` 已启用，它包含的三行 `@deepseek-ai/dsh-terminal`、`@deepseek-ai/dsh-tool-terminal` 和 `dsh-ssh-session` 也都已启用。如果界面提示需要重启，重启 DSH。
 4. 填写主机：在 DSH 的左侧栏里点击 **SSH 主机**，在打开的页面里添加主机（见[在界面中编辑主机](#在界面中编辑主机)）；需要从示例开始时，点页面顶部的 **模板**，填好后用 **导入** 读回。也可以把 `ssh-hosts.example.json` 复制为 `ssh-hosts.json` 放进数据目录再编辑（位置见[文件放在哪里](#文件放在哪里)）。
@@ -68,7 +68,7 @@ allowBuilds:
 
 ### 关于依赖
 
-- 从 npm 安装时，`package.json` 的 `dependencies` 由 pnpm 安装，插件包只包含源码和资源（`npm pack` 约 55 kB）。
+- 从 npm 安装时，`package.json` 的 `dependencies` 由 pnpm 安装，插件包只包含源码和资源（`npm pack` 约 62 kB）。
 - 以本地目录或 zip 方式添加的 bundle 是按链接安装的，DSH 不会为它安装依赖，所以这种安装包里直接带有 `node_modules`。
 
 ### 打包

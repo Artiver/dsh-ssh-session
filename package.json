@@ -1,6 +1,6 @@
 {
   "name": "dsh-ssh-session",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Persistent root SSH sessions for the terminal_* tools, held by the DSH Host process; credentials come from a host file and never reach the model",
   "type": "module",
   "main": "index.js",
