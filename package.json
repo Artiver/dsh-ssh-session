@@ -2,7 +2,6 @@
   "name": "dsh-ssh-session",
   "version": "0.1.0",
   "description": "Persistent root SSH sessions for the terminal_* tools, held by the DSH Host process; credentials come from a host file and never reach the model",
-  "private": true,
   "type": "module",
   "main": "index.js",
   "exports": {
@@ -21,14 +20,16 @@
     "docs",
     "icon.svg",
     "README.md",
-    "ssh-hosts.example.json"
+    "ssh-hosts.example.json",
+    "LICENSE"
   ],
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "pack": "node scripts/pack.mjs"
+    "pack": "node scripts/pack.mjs",
+    "prepublishOnly": "node --test test/*.test.mjs"
   },
   "engines": {
-    "node": ">=24",
+    "node": ">=24.9.0",
     "dsh": ">=0.2.2-rc.5"
   },
   "dependencies": {
@@ -42,5 +43,26 @@
       "platform": "web"
     }
   },
-  "license": "MIT"
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "deepseek",
+    "ssh",
+    "ssh2",
+    "terminal",
+    "remote",
+    "bundle"
+  ],
+  "author": "Artiver",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Artiver/dsh-ssh-session.git"
+  },
+  "homepage": "https://github.com/Artiver/dsh-ssh-session#readme",
+  "bugs": {
+    "url": "https://github.com/Artiver/dsh-ssh-session/issues"
+  },
+  "icon": "./icon.svg"
 }

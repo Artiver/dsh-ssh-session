@@ -25,10 +25,37 @@ dsh-ssh-session（Host 插件）        为每个主机别名注册一个 ssh/<�
 
 ### 准备
 
-- DSH `0.2.2-rc.5`。接口按这个版本编写并验证，其他版本尚未验证。`package.json` 的 `engines.dsh` 把可加载的 DSH 版本限定为 `>=0.2.2-rc.5 <0.3.0-0`，即 `0.2.2-rc.5` 及之后的 0.2.x 版本（含预发布版本）；范围之外的 DSH 会拒绝加载本插件。
-- 安装包自带运行依赖（`ssh2` 及其依赖包），安装时不需要访问 npm 仓库，也不需要编译器。如果复制的是源码目录而不是安装包，先在该目录运行 `npm install --omit=dev`，这一步需要 Node.js 24 或更高版本；版本过低时 npm 会直接报错（仓库的 `.npmrc` 启用了 `engine-strict`）。
+- DSH `0.2.2-rc.5`。接口按这个版本编写并验证，其他版本尚未验证。`package.json` 的 `engines.dsh` 把可加载的 DSH 版本限定为 `>=0.2.2-rc.5`，即 `0.2.2-rc.5` 及之后的所有版本（含预发布版本）；低于这个版本的 DSH 会拒绝加载本插件。
+- Node.js 24.9 或更高版本，这是 DSH 自身的要求。
 
-### 步骤
+### 从 npm 安装（推荐）
+
+包名是 `dsh-ssh-session`。运行依赖 `ssh2` 及其依赖由 pnpm 在安装时自动下载，插件包本身不包含 `node_modules`：
+
+```sh
+dsh plugin --profile web add dsh-ssh-session
+```
+
+把 `web` 换成你实际使用的 profile 名。DSH Desktop 的 profile 由应用管理，直接在 **插件 → 添加插件** 里输入 `dsh-ssh-session` 安装。
+
+**第一次安装会要求批准 ssh2 的安装脚本。** pnpm 11 默认不执行任何依赖的 `install`/`postinstall` 脚本，而 `ssh2` 自带一个可选的 `install` 脚本，用来尝试编译 `cpu-features` 原生加速模块（编译失败也不影响 SSH 功能）。因此第一次安装会以 `ERR_PNPM_IGNORED_BUILDS` 结束：
+
+- 在 **插件 → 添加插件** 里安装时，界面会显示 **Allow these scripts and retry**，点它重试即可。DSH 会把 `ssh2` 和 `cpu-features` 写进 profile 的 `pnpm-workspace.yaml` 的 `allowBuilds`，然后继续安装。
+- 在命令行安装时，在 profile 的 `pnpm-workspace.yaml`（`~/.dsh/profiles/<profile>/pnpm-workspace.yaml`）里加上：
+
+```yaml
+allowBuilds:
+  ssh2: true
+  cpu-features: true
+```
+
+然后重新运行同一条 `dsh plugin add`。这是 pnpm 对所有带安装脚本的依赖的统一策略，不是本插件额外要求的步骤；批准后 `ssh2` 会正常自动安装，不需要手动放 `node_modules`，也不需要本机有编译器（编译失败时 ssh2 的安装脚本仍然成功退出）。
+
+> 刚发布 24 小时内的版本可能不会被动选中（pnpm 的 `minimumReleaseAge`）。要立刻验证新版本，写明确版本号：`dsh plugin --profile web add dsh-ssh-session@0.1.0`。
+
+### 从安装包或目录安装（离线）
+
+没有 npm 网络时，用 `npm run pack` 生成的 zip，或直接把源码目录指给 DSH：
 
 1. 把 `dsh-ssh-session-0.1.0.zip` 解压到一个固定位置，例如 `C:\dsh-plugins\`，得到 `C:\dsh-plugins\dsh-ssh-session`。DSH 会一直引用这个目录，不要放在临时文件夹里，也不要在安装后移动。
 2. 在 DSH 的 **插件**（Plugins）页面选择 **添加插件**（Add plugin），选中 `dsh-ssh-session` 目录。
@@ -40,7 +67,8 @@ dsh-ssh-session（Host 插件）        为每个主机别名注册一个 ssh/<�
 
 ### 关于依赖
 
-以本地目录方式添加的 bundle 是按链接安装的，DSH 不会为它安装依赖，所以安装包里直接带有 `node_modules`。
+- 从 npm 安装时，`package.json` 的 `dependencies` 由 pnpm 安装，插件包只包含源码和资源（`npm pack` 约 55 kB）。
+- 以本地目录或 zip 方式添加的 bundle 是按链接安装的，DSH 不会为它安装依赖，所以这种安装包里直接带有 `node_modules`。
 
 ### 打包
 
@@ -193,10 +221,10 @@ npm run pack
 | 模型说没有可用的 SSH 主机 | 主机文件（默认 `$DSH_HOME/dsh-ssh-session/ssh-hosts.json`）不存在或内容有误。不存在时打开 **SSH 主机** 保存一次即可；内容有误时查看 DSH 日志里的 `ssh-session` 警告（文件不存在不算问题，不会记日志），修改后从下一次模型请求起生效，不需要重新加载。 |
 | 打开会话时报 `the host key is not trusted` | 主机指纹与首次连接时记录的不一致，或者 `hostKeyPolicy` 是 `strict`。确认主机没有被冒充后，删除 `knownHostsFile` 里对应的条目。 |
 | 打开会话时报 `su rejected the root password` 或 `the host rejected the login account or password` | 检查主机文件里对应别名的密码。插件不会重试。 |
-| 打开会话时报 `the ssh2 module is not installed` | 插件目录里没有 `node_modules`。使用完整的安装包，或在插件目录运行 `npm install --omit=dev`。 |
+| 打开会话时报 `the ssh2 module is not installed` | 只有本地目录或 zip 安装才需要包内 `node_modules`。从 npm 安装时它由 pnpm 装好；目录安装时使用完整的安装包，或在插件目录运行 `npm install --omit=dev` 并批准安装脚本。 |
 | 侧边栏没有 **SSH 主机** | 这个入口来自插件的浏览器部分，只在带有 Web 界面、并且启用了 `dsh-ssh-session` 这个插件行时出现。改动只涉及 `client.js` 时刷新页面即可；换成新的安装包后需要重启 DSH 再刷新。确认插件目录里有 `client.js`。 |
 | 保存时提示主机文件在编辑期间被修改 | 文件被别的方式改过。选择 **重新加载** 读取最新内容，再修改一次。 |
-| 插件行没有激活或显示失败 | 确认 DSH 版本在 `engines.dsh` 声明的范围内（`>=0.2.2-rc.5 <0.3.0-0`），范围之外的版本会被 DSH 拒绝加载。不要同时启用官方的可选终端 bundle。 |
+| 插件行没有激活或显示失败 | 确认 DSH 版本满足 `engines.dsh` 的 `>=0.2.2-rc.5`，低于该版本的 DSH 会拒绝加载。不要同时启用官方的可选终端 bundle。 |
 
 ## 测试
 
@@ -209,3 +237,7 @@ node --test test/*.test.mjs
 测试用 ssh2 自带的服务端实现了一个本地模拟主机，覆盖登录、`su` 密码应答、密码错误不重试、主机指纹变化拒绝、提示符标记，以及会话的发送、读取、中断和关闭等行为。主机编辑器读写文件、检查主机和表单状态的部分另有不需要模拟主机的单元测试。
 
 模拟主机需要在某个 `node_modules` 目录里有 `ssh2`；测试会依次在插件目录、当前 profile 和 DSH 源码仓库中查找，也可以用 `DSH_SSH_TEST_MODULES` 指定。
+
+## 收录声明
+
+本项目授权 DSH Plugin（https://dsh-plugin.org/）收录本仓库，并在该站展示插件信息。
