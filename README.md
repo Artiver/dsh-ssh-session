@@ -41,13 +41,13 @@ dsh plugin --profile web add dsh-ssh-session
 
 **安装不需要批准任何构建脚本。** 运行依赖是 `@electerm/ssh2`：`ssh2` 的纯 JavaScript 分支，去掉了上游可选的 `cpu-features` 原生加速模块和 `install` 脚本。pnpm 因此不需要执行任何依赖的构建脚本——不会出现 **Allow these scripts and retry** 提示，也不会调用 node-gyp 去下载 Node 头文件、寻找 Visual Studio 再失败退出；本机不需要 C++ 编译器或 Python，安装只是下载并解压纯 JS 包。
 
-> 刚发布 24 小时内的版本可能不会被动选中（pnpm 的 `minimumReleaseAge`）。要立刻验证新版本，写明确版本号：`dsh plugin --profile web add dsh-ssh-session@0.1.1`。
+> 刚发布 24 小时内的版本可能不会被动选中（pnpm 的 `minimumReleaseAge`）。要立刻验证新版本，写明确版本号：`dsh plugin --profile web add dsh-ssh-session@0.1.2`。
 
 ### 从安装包或目录安装（离线）
 
 没有 npm 网络时，用 `npm run pack` 生成的 zip，或直接把源码目录指给 DSH：
 
-1. 把 `dsh-ssh-session-0.1.1.zip` 解压到一个固定位置，例如 `C:\dsh-plugins\`，得到 `C:\dsh-plugins\dsh-ssh-session`。DSH 会一直引用这个目录，不要放在临时文件夹里，也不要在安装后移动。
+1. 把 `dsh-ssh-session-0.1.2.zip` 解压到一个固定位置，例如 `C:\dsh-plugins\`，得到 `C:\dsh-plugins\dsh-ssh-session`。DSH 会一直引用这个目录，不要放在临时文件夹里，也不要在安装后移动。
 2. 在 DSH 的 **插件**（Plugins）页面选择 **添加插件**（Add plugin），选中 `dsh-ssh-session` 目录。
 3. 在插件列表里确认 `dsh-ssh-session` 已启用，它包含的三行 `@deepseek-ai/dsh-terminal`、`@deepseek-ai/dsh-tool-terminal` 和 `dsh-ssh-session` 也都已启用。如果界面提示需要重启，重启 DSH。
 4. 填写主机：在 DSH 的左侧栏里点击 **SSH 主机**，在打开的页面里添加主机（见[在界面中编辑主机](#在界面中编辑主机)）；需要从示例开始时，点页面顶部的 **模板**，填好后用 **导入** 读回。也可以把 `ssh-hosts.example.json` 复制为 `ssh-hosts.json` 放进数据目录再编辑（位置见[文件放在哪里](#文件放在哪里)）。
