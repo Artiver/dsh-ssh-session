@@ -1,5 +1,5 @@
 /**
- * A local SSH host for tests: ssh2's own server with password authentication,
+ * A local SSH host for tests: the SSH client's own server with password authentication,
  * a `su - root` that asks for a password, the login shell of the account on a
  * `shell` request, and a small root shell that supports the prompt marker the
  * session installs.
@@ -12,9 +12,12 @@ import { createRequire } from 'node:module'
 
 const MARKER = '\x1b]3008;\x07'
 
+/** npm names the plugin accepts, in the order it loads them. */
+const SSH_MODULES = ['@electerm/ssh2', 'ssh2']
+
 /**
- * @returns a directory from which `ssh2` resolves: an explicit override, the plugin's own dependencies,
- *   the profile, or the harness checkout.
+ * @returns a directory from which the SSH client resolves: an explicit override, the plugin's own
+ *   dependencies, the profile, or the harness checkout.
  */
 export function ssh2Directory() {
   const candidates = [
@@ -25,14 +28,29 @@ export function ssh2Directory() {
   ]
   for (const directory of candidates) {
     if (directory === undefined) continue
-    try {
-      createRequire(join(directory, 'package.json')).resolve('ssh2')
-      return directory
-    } catch {
-      // Try the next directory.
+    for (const specifier of SSH_MODULES) {
+      try {
+        createRequire(join(directory, 'package.json')).resolve(specifier)
+        return directory
+      } catch {
+        // Try the next specifier and directory.
+      }
     }
   }
-  throw new Error('ssh2 is not installed; set DSH_SSH_TEST_MODULES to a node_modules directory that has it')
+  throw new Error('@electerm/ssh2 is not installed; set DSH_SSH_TEST_MODULES to a node_modules directory that has it')
+}
+
+/** @returns the SSH client module, loaded from the directory that has one. */
+function loadSsh2() {
+  const require = createRequire(join(ssh2Directory(), 'package.json'))
+  for (const specifier of SSH_MODULES) {
+    try {
+      return require(specifier)
+    } catch (error) {
+      if (error?.code !== 'MODULE_NOT_FOUND') throw error
+    }
+  }
+  throw new Error('@electerm/ssh2 could not be loaded')
 }
 
 /**
@@ -42,7 +60,7 @@ export function ssh2Directory() {
  * @returns the listening port, the event log and an idempotent `close` function.
  */
 export async function startFakeHost(settings, port = 0) {
-  const { Server } = createRequire(join(ssh2Directory(), 'package.json'))('ssh2')
+  const { Server } = loadSsh2()
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs1', format: 'pem' } })
   const log = []
   const clients = new Set()

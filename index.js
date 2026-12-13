@@ -3,7 +3,7 @@
  *
  * The plugin registers one `ctx.terminals` backend per alias in the host file.
  * `terminal_open` with type `ssh/<alias>` then opens a session whose remote root
- * shell the Host process holds over ssh2, so no local terminal is started and
+ * shell the Host process holds over @electerm/ssh2, so no local terminal is started and
  * the Session's sandbox mode does not apply. Connection details and passwords
  * stay in the host file; only aliases reach the model.
  *

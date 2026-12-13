@@ -252,9 +252,10 @@ function main() {
       fail(`cannot write ${settings.out} (${error?.code ?? error?.message ?? 'write error'}); close the program that uses it, or choose another path with --out`)
     }
     const size = statSync(settings.out).size
-    const ssh2 = entries.some((entry) => entry.name === `${manifest.name}/node_modules/ssh2/package.json`)
+    const ssh2 = entries.some((entry) => entry.name === `${manifest.name}/node_modules/@electerm/ssh2/package.json`
+      || entry.name === `${manifest.name}/node_modules/ssh2/package.json`)
     console.log(`pack: wrote ${settings.out}`)
-    console.log(`pack: ${entries.length} files, ${(size / 1024).toFixed(0)} KB, ssh2 ${ssh2 ? 'included' : 'not included'}`)
+    console.log(`pack: ${entries.length} files, ${(size / 1024).toFixed(0)} KB, SSH client ${ssh2 ? 'included' : 'not included'}`)
   } finally {
     rmSync(staging, { recursive: true, force: true })
   }
