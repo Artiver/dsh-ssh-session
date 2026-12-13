@@ -33,7 +33,7 @@
     "dsh": ">=0.2.2-rc.5"
   },
   "dependencies": {
-    "@electerm/ssh2": "^1.23.3"
+    "@electerm/ssh2": "^1.25.1"
   },
   "dsh": {
     "bundle": {
