@@ -20,7 +20,7 @@ const plugin = registrations[0].factory((name) => {
   assert.equal(name, 'react')
   return {}
 })
-const { draftOf, entryOf, payloadOf, fingerprintOf, exportTextOf, keyProblems, localProblemsOf, jumpOptions, copyName, importedOf, saveAs, messageOf, noticeOf, reduce, viewOf, INITIAL, call } = plugin.hostsEditor
+const { draftOf, entryOf, payloadOf, fingerprintOf, exportTextOf, keyProblems, localProblemsOf, expandedOf, summaryOfDraft, jumpOptions, copyName, importedOf, saveAs, messageOf, noticeOf, reduce, viewOf, INITIAL, call } = plugin.hostsEditor
 
 const ENTRY = { host: '10.0.0.5', port: 2222, username: 'ubuntu', password: 'login-secret', rootPassword: 'root-secret' }
 const VALID = { host: '10.0.0.5', username: 'root', password: 'login-secret' }
@@ -473,6 +473,45 @@ test('a removed host can be put back until the file is saved', () => {
   assert.equal(reduce(loaded, { type: 'remove', key: 'host-0' }).notice.name, 'nas')
   const nameless = reduce(loaded, { type: 'edit', key: 'host-0', field: 'alias', value: ' ' })
   assert.equal(messageOf(reduce(nameless, { type: 'remove', key: 'host-0' }).notice).key, 'removedUntitled')
+})
+
+test('a host is a card that shows its form only while it is edited', () => {
+  /** The Chinese dictionary's key, so the test reads what the page says. */
+  const t = (key) => key
+  const loaded = showing([{ alias: 'nas', entry: VALID }, { alias: 'box', entry: ENTRY }])
+  // Every card starts closed: the page lists the hosts instead of all of their fields.
+  assert.equal(expandedOf(loaded, loaded.drafts[0], []), false)
+  assert.equal(expandedOf(loaded, loaded.drafts[1], []), false)
+  // The line under a closed card's alias says how the session reaches the host.
+  assert.equal(summaryOfDraft(loaded.drafts[0], t), 'root@10.0.0.5')
+  assert.equal(summaryOfDraft(loaded.drafts[1], t), 'ubuntu@10.0.0.5:2222 · summarySu')
+  assert.equal(summaryOfDraft({ ...loaded.drafts[0], via: ' jump ', su: false }, t), 'root@10.0.0.5 · summaryVia')
+  assert.equal(summaryOfDraft({ ...loaded.drafts[0], host: '', username: '', su: false }, t), 'summaryEmpty')
+  // Opening a card shows its form, and closing it hides the form without losing what was typed.
+  const opened = reduce(loaded, { type: 'expand', key: 'host-0', open: true })
+  assert.equal(expandedOf(opened, opened.drafts[0], []), true)
+  assert.equal(expandedOf(opened, opened.drafts[1], []), false)
+  // The focus follows the form in, and the way back out.
+  assert.deepEqual(opened.focus, { id: 'dsh-ssh-host-0-alias', serial: 1 })
+  const closed = reduce(opened, { type: 'expand', key: 'host-0', open: false })
+  assert.equal(expandedOf(closed, closed.drafts[0], []), false)
+  assert.deepEqual(closed.focus, { id: 'dsh-ssh-host-0-edit', serial: 2 })
+  assert.equal(closed.drafts[0].alias, 'nas')
+  // A host that was added, copied, imported, or put back opens at once, so its alias can be typed.
+  const added = reduce(loaded, { type: 'add' })
+  assert.equal(expandedOf(added, added.drafts[2], []), true)
+  const copied = reduce(loaded, { type: 'copy', key: 'host-0', now: 0 })
+  assert.equal(expandedOf(copied, copied.drafts[1], []), true)
+  const undone = reduce(reduce(loaded, { type: 'remove', key: 'host-1' }), { type: 'undo' })
+  assert.equal(expandedOf(undone, undone.drafts[1], []), true)
+  const imported = reduce(showing([]), { type: 'import', entries: [{ alias: 'nas', entry: VALID }] })
+  assert.equal(expandedOf(imported, imported.drafts[0], []), true)
+  // A card with a problem stays open, so the field to correct is shown; the way to close it is left out.
+  const refused = reduce(loaded, { type: 'refused', answer: { ok: false, code: 'invalid', problems: [{ index: 1, field: 'host', rule: 'required' }] } })
+  assert.equal(expandedOf(refused, refused.drafts[1], []), true)
+  // A problem only the form sees keeps its card open too.
+  const asking = { ...draft(VALID), su: true }
+  assert.equal(expandedOf(loaded, asking, localProblemsOf([asking])), true)
 })
 
 test('a host is copied with every setting of its host and a name that no other host has', () => {

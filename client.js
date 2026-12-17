@@ -66,6 +66,16 @@ window.__ModuleLoader__.load({
       remove: '删除主机 {name}',
       removeUntitled: '删除这台主机',
       removeShort: '删除',
+      edit: '修改',
+      editHost: '修改主机 {name}',
+      editHostUntitled: '修改这台主机',
+      collapse: '收起',
+      collapseHost: '收起主机 {name}',
+      collapseHostUntitled: '收起这台主机',
+      untitledHost: '未命名主机',
+      summaryEmpty: '还没有填写主机地址',
+      summaryVia: '跳板机 {name}',
+      summarySu: '切换到 root',
       copy: '复制',
       copyHost: '复制主机 {name}，新主机的别名带上时间戳',
       copyHostUntitled: '复制这台主机，新主机的别名带上时间戳',
@@ -179,6 +189,16 @@ window.__ModuleLoader__.load({
       remove: 'Remove host {name}',
       removeUntitled: 'Remove this host',
       removeShort: 'Remove',
+      edit: 'Edit',
+      editHost: 'Edit host {name}',
+      editHostUntitled: 'Edit this host',
+      collapse: 'Collapse',
+      collapseHost: 'Collapse host {name}',
+      collapseHostUntitled: 'Collapse this host',
+      untitledHost: 'Untitled host',
+      summaryEmpty: 'No address yet',
+      summaryVia: 'via {name}',
+      summarySu: 'su to root',
       copy: 'Copy',
       copyHost: 'Copy host {name}; the copy gets a time stamp in its alias',
       copyHostUntitled: 'Copy this host; the copy gets a time stamp in its alias',
@@ -299,6 +319,12 @@ window.__ModuleLoader__.load({
 .dsh-ssh-noticeRow{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .dsh-ssh-list{display:flex;flex-direction:column;gap:14px;margin:0;padding:0;list-style:none}
 .dsh-ssh-host{padding:16px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg,8px)}
+.dsh-ssh-host[data-expanded='false']{padding:12px 16px}
+.dsh-ssh-cardHead{display:flex;align-items:center;gap:12px;min-width:0}
+.dsh-ssh-cardText{display:flex;flex:1 1 auto;flex-direction:column;gap:2px;min-width:0}
+.dsh-ssh-cardAlias{margin:0;font-size:14px;line-height:20px;font-weight:500;overflow-wrap:anywhere}
+.dsh-ssh-cardSummary{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
+.dsh-ssh-cardHead .dsh-ssh-hostActions{margin-top:0}
 .dsh-ssh-hostBody{display:flex;flex-direction:column;gap:14px;container-type:inline-size}
 .dsh-ssh-hostHead{display:flex;align-items:flex-start;gap:8px;padding-bottom:14px;border-bottom:0.5px solid var(--dsw-alias-border-l1,var(--dsw-alias-border-l2))}
 .dsh-ssh-alias{flex:1 1 auto;min-width:0}
@@ -328,7 +354,7 @@ window.__ModuleLoader__.load({
 .dsh-ssh-check{display:flex;flex:1 1 auto;align-items:center;gap:8px;width:fit-content;font-size:13px;line-height:20px;cursor:pointer}
 .dsh-ssh-check input{flex:none;width:16px;height:16px;margin:0;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}
 .dsh-ssh-check input:disabled{cursor:default}
-@container (max-width:479px){.dsh-ssh-grid{grid-template-columns:minmax(0,1fr)}.dsh-ssh-hostHead{flex-wrap:wrap}.dsh-ssh-hostActions{margin-top:0;margin-left:auto}}
+@container (max-width:479px){.dsh-ssh-grid{grid-template-columns:minmax(0,1fr)}.dsh-ssh-hostHead,.dsh-ssh-cardHead{flex-wrap:wrap}.dsh-ssh-hostActions,.dsh-ssh-cardHead .dsh-ssh-hostActions{margin-top:0;margin-left:auto}}
 .dsh-ssh-button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;height:28px;padding:0 10px;border:0.5px solid var(--dsw-alias-border-l3,var(--dsw-alias-border-l2));border-radius:var(--dsw-radius-md,6px);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:20px;cursor:pointer;white-space:nowrap}
 .dsh-ssh-button:disabled{opacity:.6;cursor:default}
 .dsh-ssh-button:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
@@ -507,6 +533,37 @@ window.__ModuleLoader__.load({
       : [])
 
     /**
+     * Whether the card of a host shows its form. A card the person opened stays
+     * open, and one with a problem is open too, so the field to correct is shown
+     * rather than hidden behind a collapsed card.
+     * @param state - the editor's state.
+     * @param draft - the host whose card is asked about.
+     * @param localProblems - the problems only the form sees, such as a missing root password.
+     * @returns whether the card is expanded.
+     */
+    const expandedOf = (state, draft, localProblems = []) => state.editing?.[draft.key] === true
+      || state.problems.some((problem) => problem.key === draft.key)
+      || localProblems.some((problem) => problem.key === draft.key)
+
+    /**
+     * The line under a collapsed card's alias: how the session reaches the host.
+     * @param draft - the host as the form holds it.
+     * @param t - the translator.
+     * @returns the summary, or a note that the address is still blank.
+     */
+    function summaryOfDraft(draft, t) {
+      const user = draft.username.trim()
+      const host = draft.host.trim()
+      const port = draft.port.trim()
+      const address = host === '' ? '' : `${user === '' ? '' : `${user}@`}${host}${port === '' ? '' : `:${port}`}`
+      const parts = [address]
+      const via = draft.via.trim()
+      if (via !== '') parts.push(t('summaryVia', { name: via }))
+      if (draft.su) parts.push(t('summarySu'))
+      return parts.filter((part) => part !== '').join(' · ') || t('summaryEmpty')
+    }
+
+    /**
      * The hosts a host can jump through: the other hosts of the form by alias.
      * A jump host the file names but the form does not list stays among them, so
      * it can be seen and changed.
@@ -623,7 +680,7 @@ window.__ModuleLoader__.load({
     const noticeOf = (code, extra = {}) => ({ code, ...NOTICES[code], ...extra })
 
     /** The state the editor starts from, and returns to while it reads the file. */
-    const INITIAL = { status: 'loading', snapshot: null, drafts: [], baseline: '', problems: [], rawText: '', notice: null, busy: false, fresh: 0, shown: {}, removed: null, focus: null, serial: 0 }
+    const INITIAL = { status: 'loading', snapshot: null, drafts: [], baseline: '', problems: [], rawText: '', notice: null, busy: false, fresh: 0, shown: {}, editing: {}, removed: null, focus: null, serial: 0 }
 
     /**
      * The state that asks for the focus to be on one control of the page, the
@@ -727,12 +784,26 @@ window.__ModuleLoader__.load({
           if (state.removed === null) return state
           const drafts = [...state.drafts]
           drafts.splice(Math.min(state.removed.index, drafts.length), 0, state.removed.draft)
-          // The card is drawn again, so its alias is the control to focus.
-          return focusOn({ ...state, drafts, removed: null, notice: null }, idOf(state.removed.draft.key, 'alias'))
+          // The card is drawn again open, so its alias is the control to focus.
+          return focusOn({
+            ...state,
+            drafts,
+            editing: { ...state.editing, [state.removed.draft.key]: true },
+            removed: null,
+            notice: null,
+          }, idOf(state.removed.draft.key, 'alias'))
         }
         case 'add': {
           const blank = { ...blankDraft(), key: `new-${state.fresh}`, alias: '' }
-          return focusOn({ ...state, fresh: state.fresh + 1, drafts: [...state.drafts, blank], notice: null, removed: null }, idOf(blank.key, 'alias'))
+          // A new host has to be filled in, so its card is open.
+          return focusOn({
+            ...state,
+            fresh: state.fresh + 1,
+            drafts: [...state.drafts, blank],
+            editing: { ...state.editing, [blank.key]: true },
+            notice: null,
+            removed: null,
+          }, idOf(blank.key, 'alias'))
         }
         case 'import': {
           // Only a form can take imported hosts; the raw editor shows a file the form cannot.
@@ -758,12 +829,15 @@ window.__ModuleLoader__.load({
             const previous = state.drafts.find((draft) => draft.key === problem.key)
             return previous === undefined || !importedAliases.has(previous.alias.trim())
           })
-          // The imported hosts take fresh keys, so their cards are drawn anew; the first of them gets the focus.
+          // The imported hosts take fresh keys, so their cards are drawn anew and open for review; the first of them gets the focus.
+          const editing = { ...state.editing }
+          for (const draft of imported) editing[draft.key] = true
           return focusOn({
             ...state,
             fresh: state.fresh + imported.length,
             drafts,
             problems,
+            editing,
             removed: null,
             notice: noticeOf(replaced === 0 ? 'imported' : 'importedReplaced', { count: imported.length, replaced }),
           }, idOf(imported[0].key, 'alias'))
@@ -776,14 +850,21 @@ window.__ModuleLoader__.load({
           const copy = { ...state.drafts[index], key, alias: copyName(state.drafts[index].alias, action.now, state.drafts.map((draft) => draft.alias)) }
           const drafts = [...state.drafts]
           drafts.splice(index + 1, 0, copy)
-          // The copy is the host whose name is edited next.
+          // The copy is the host whose name is edited next, so its card is open.
           return focusOn({
             ...state,
             fresh: state.fresh + 1,
             drafts,
+            editing: { ...state.editing, [key]: true },
             notice: noticeOf('copied', { name: copy.alias }),
             removed: null,
           }, idOf(key, 'alias'))
+        }
+        // A card is opened to change the host and closed again once it is as it should be; the focus
+        // follows the form in and the way back out, so the keyboard is never left on nothing.
+        case 'expand': {
+          const open = action.open === true
+          return focusOn({ ...state, editing: { ...state.editing, [action.key]: open } }, open ? idOf(action.key, 'alias') : idOf(action.key, 'edit'))
         }
         case 'show': return { ...state, shown: { ...state.shown, [action.id]: !state.shown[action.id] } }
         // Typing is a change in the form, in the raw editor as much as in a field.
@@ -1325,7 +1406,7 @@ window.__ModuleLoader__.load({
           }, revealed ? t('hide') : t('show'))) : control)
       }
 
-      /** One host of the list. */
+      /** One host of the list: a card that shows its form only while it is edited. */
       const host = (draft) => {
         const viaId = idOf(draft.key, 'via')
         const viaProblemId = problemIdOf(draft.key, 'via')
@@ -1333,25 +1414,52 @@ window.__ModuleLoader__.load({
         const aliasId = idOf(draft.key, 'alias')
         const options = view.jump[draft.key] ?? []
         const name = draft.alias.trim()
+        const expanded = expandedOf(state, draft, local)
+        // A card with a problem stays open, so the field to correct is never hidden; the way to close it is left out.
+        const hasProblems = state.problems.some((problem) => problem.key === draft.key) || local.some((problem) => problem.key === draft.key)
         const entryProblem = problems.find((problem) => problem.key === draft.key && problem.field === 'entry') ?? null
         // A problem in a root field is shown beside the su box while su is off and the field is not drawn.
         const hiddenRoot = draft.su ? [] : problems.filter((problem) => problem.key === draft.key && (problem.field === 'rootPassword' || problem.field === 'rootUsername'))
-        return h('li', { key: draft.key, className: 'dsh-ssh-host' },
+        const copyButton = h(Button, {
+          disabled: !view.canCopy,
+          label: name !== '' ? t('copyHost', { name }) : t('copyHostUntitled'),
+          onClick: () => update({ type: 'copy', key: draft.key, now: Date.now() }),
+        }, t('copy'))
+        const removeButton = h(Button, {
+          variant: 'danger',
+          disabled: busy,
+          label: name !== '' ? t('remove', { name }) : t('removeUntitled'),
+          onClick: () => update({ type: 'remove', key: draft.key }),
+        }, t('removeShort'))
+        // A host that is not being edited is one line: its name, how the session reaches it, and what can be done with it.
+        if (!expanded) {
+          return h('li', { key: draft.key, className: 'dsh-ssh-host', 'data-expanded': 'false', role: 'group', 'aria-labelledby': aliasId },
+            h('div', { className: 'dsh-ssh-cardHead' },
+              h('div', { className: 'dsh-ssh-cardText' },
+                h('p', { className: 'dsh-ssh-cardAlias', id: aliasId }, name !== '' ? name : t('untitledHost')),
+                h('p', { className: 'dsh-ssh-cardSummary' }, summaryOfDraft(draft, t))),
+              h('div', { className: 'dsh-ssh-hostActions' },
+                h(Button, {
+                  id: idOf(draft.key, 'edit'),
+                  disabled: busy,
+                  label: name !== '' ? t('editHost', { name }) : t('editHostUntitled'),
+                  onClick: () => update({ type: 'expand', key: draft.key, open: true }),
+                }, t('edit')),
+                copyButton,
+                removeButton)))
+        }
+        return h('li', { key: draft.key, className: 'dsh-ssh-host', 'data-expanded': 'true' },
           h('div', { className: 'dsh-ssh-hostBody', role: 'group', 'aria-labelledby': aliasId },
             h('div', { className: 'dsh-ssh-hostHead' },
               h('div', { className: 'dsh-ssh-alias' }, input(draft, 'alias', { required: true, placeholder: t('aliasPlaceholder') })),
               h('div', { className: 'dsh-ssh-hostActions' },
-                h(Button, {
-                  disabled: !view.canCopy,
-                  label: name !== '' ? t('copyHost', { name }) : t('copyHostUntitled'),
-                  onClick: () => update({ type: 'copy', key: draft.key, now: Date.now() }),
-                }, t('copy')),
-                h(Button, {
-                  variant: 'danger',
+                hasProblems ? null : h(Button, {
                   disabled: busy,
-                  label: name !== '' ? t('remove', { name }) : t('removeUntitled'),
-                  onClick: () => update({ type: 'remove', key: draft.key }),
-                }, t('removeShort')))),
+                  label: name !== '' ? t('collapseHost', { name }) : t('collapseHostUntitled'),
+                  onClick: () => update({ type: 'expand', key: draft.key, open: false }),
+                }, t('collapse')),
+                copyButton,
+                removeButton)),
             entryProblem ? h('p', { className: 'dsh-ssh-problem' }, textOfProblem(t, entryProblem)) : null,
             // Where the host is: its address takes the room, its port is a short number.
             h('div', { className: 'dsh-ssh-grid' },
@@ -1500,7 +1608,7 @@ window.__ModuleLoader__.load({
 
     return {
       /** The form's arithmetic, separate from React so it can be checked without a browser. */
-      hostsEditor: { draftOf, entryOf, payloadOf, fingerprintOf, exportTextOf, keyProblems, localProblemsOf, jumpOptions, copyName, importedOf, saveAs, messageOf, noticeOf, reduce, viewOf, INITIAL, call },
+      hostsEditor: { draftOf, entryOf, payloadOf, fingerprintOf, exportTextOf, keyProblems, localProblemsOf, expandedOf, summaryOfDraft, jumpOptions, copyName, importedOf, saveAs, messageOf, noticeOf, reduce, viewOf, INITIAL, call },
       /** The data cleanup's arithmetic and wording, likewise without React. */
       dataCleanup: { formatBytes, summaryOf, failureText },
       inject: ['slots', 'locale'],
