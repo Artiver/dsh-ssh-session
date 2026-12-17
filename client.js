@@ -42,7 +42,7 @@ window.__ModuleLoader__.load({
     /** The name the browser offers an exported host file under; it is the name the Host reads. */
     const EXPORT_FILENAME = 'ssh-hosts.json'
     /** Keys of a host entry the form edits. Any other key of an entry is written back as the file holds it. */
-    const EDITED = ['host', 'port', 'username', 'password', 'rootUsername', 'rootPassword', 'via', 'suPromptPattern']
+    const EDITED = ['host', 'port', 'username', 'password', 'rootUsername', 'rootPassword', 'suPromptPattern']
     /** Why a file is shown as text instead of as a form. */
     const RAW_REASONS = { 'not-json': 'notJson', 'no-hosts-record': 'noHostsRecord', 'entry-not-object': 'entryNotObject' }
     /** The package name of this plugin: the detail page the data cleanup belongs to. */
@@ -74,7 +74,6 @@ window.__ModuleLoader__.load({
       collapseHostUntitled: '收起这台主机',
       untitledHost: '未命名主机',
       summaryEmpty: '还没有填写主机地址',
-      summaryVia: '跳板机 {name}',
       summarySu: '切换到 root',
       copy: '复制',
       copyHost: '复制主机 {name}，新主机的别名带上时间戳',
@@ -142,7 +141,6 @@ window.__ModuleLoader__.load({
       noHostsRecord: '主机文件的顶层需要是含有 "hosts" 对象的 JSON。可以直接修改下面的内容，然后保存。',
       entryNotObject: '主机 {name} 的条目不是对象。可以直接修改下面的内容，然后保存。',
       su: '登录后用 su 切换到 root',
-      viaNone: '不经过跳板机',
       show: '显示',
       hide: '隐藏',
       showField: '显示{field}',
@@ -158,7 +156,6 @@ window.__ModuleLoader__.load({
       'field.password': '登录密码',
       'field.rootUsername': 'root 账号',
       'field.rootPassword': 'root 密码',
-      'field.via': '跳板机',
       'field.suPromptPattern': 'su 提示符正则',
       'field.entry': '条目',
       'problem.required': '{field}不能为空。',
@@ -167,9 +164,6 @@ window.__ModuleLoader__.load({
       'problem.regex': 'su 提示符正则不是有效的正则表达式。',
       'problem.alias': '别名只能使用字母、数字、点、下划线和连字符，并以字母或数字开头。',
       'problem.duplicate': '这个别名已被另一台主机使用。',
-      'problem.viaSelf': '主机不能以自己作为跳板机。',
-      'problem.viaMissing': '跳板机 {name} 没有配置。',
-      'problem.viaNested': '跳板机 {name} 不能再经过其他跳板机。',
       'problem.rootPassword': 'root 密码不能为空，请填写，或者取消勾选 su。',
       'problem.object': '这个条目需要是一个对象。',
     }
@@ -197,7 +191,6 @@ window.__ModuleLoader__.load({
       collapseHostUntitled: 'Collapse this host',
       untitledHost: 'Untitled host',
       summaryEmpty: 'No address yet',
-      summaryVia: 'via {name}',
       summarySu: 'su to root',
       copy: 'Copy',
       copyHost: 'Copy host {name}; the copy gets a time stamp in its alias',
@@ -265,7 +258,6 @@ window.__ModuleLoader__.load({
       noHostsRecord: 'The host file must be a JSON object with a "hosts" object. You can change the text below and save it.',
       entryNotObject: 'The entry of host {name} is not an object. You can change the text below and save it.',
       su: 'Switch to root with su after login',
-      viaNone: 'No jump host',
       show: 'Show',
       hide: 'Hide',
       showField: '{field}: show',
@@ -281,7 +273,6 @@ window.__ModuleLoader__.load({
       'field.password': 'Login password',
       'field.rootUsername': 'Root user',
       'field.rootPassword': 'Root password',
-      'field.via': 'Jump host',
       'field.suPromptPattern': 'su prompt pattern',
       'field.entry': 'Entry',
       'problem.required': '{field} is required.',
@@ -290,9 +281,6 @@ window.__ModuleLoader__.load({
       'problem.regex': 'The su prompt pattern is not a valid regular expression.',
       'problem.alias': 'An alias may use letters, digits, ".", "_" and "-", and starts with a letter or digit.',
       'problem.duplicate': 'Another host uses this alias.',
-      'problem.viaSelf': 'A host cannot jump through itself.',
-      'problem.viaMissing': 'Jump host {name} is not configured.',
-      'problem.viaNested': 'Jump host {name} cannot itself use a jump host.',
       'problem.rootPassword': 'Enter the root password, or turn su off.',
       'problem.object': 'The entry must be an object.',
     }
@@ -345,9 +333,6 @@ window.__ModuleLoader__.load({
 .dsh-ssh-reveal{position:absolute;inset:1px 1px 1px auto;width:46px;padding:0;border:0;border-radius:var(--dsw-radius-md,6px);background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1;cursor:pointer}
 .dsh-ssh-reveal:disabled{opacity:.6;cursor:default}
 .dsh-ssh-reveal:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}
-.dsh-ssh-select{position:relative}
-.dsh-ssh-select>.dsh-ssh-input{display:block;width:100%;appearance:none;padding-right:30px;cursor:pointer}
-.dsh-ssh-select::after{content:"";position:absolute;right:12px;top:50%;width:6px;height:6px;border-right:1.5px solid var(--dsw-alias-label-secondary);border-bottom:1.5px solid var(--dsw-alias-label-secondary);transform:translateY(-70%) rotate(45deg);pointer-events:none}
 .dsh-ssh-raw{box-sizing:border-box;width:100%;min-height:240px;padding:10px;border:0.5px solid var(--dsw-alias-border-l4,var(--dsw-alias-border-l2));border-radius:var(--dsw-radius-md,6px);font:inherit;font-family:var(--dsw-font-mono,ui-monospace,Consolas,monospace);font-size:12.5px;line-height:18px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);resize:vertical}
 .dsh-ssh-raw:focus{outline:none;border-color:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary))}
 .dsh-ssh-raw:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary));outline-offset:1px}
@@ -404,7 +389,6 @@ window.__ModuleLoader__.load({
         // The rule the Host opens a session under: su runs when the root password is present and the root
         // user is the default or given.
         su: (entry.rootUsername === undefined || rootUsername.trim() !== '') && rootPassword.trim() !== '',
-        via: text('via'),
         suPromptPattern: text('suPromptPattern'),
       }
     }
@@ -454,8 +438,6 @@ window.__ModuleLoader__.load({
         if (rootUsername !== '') values.rootUsername = draft.rootUsername
         values.rootPassword = draft.rootPassword
       }
-      const via = draft.via.trim()
-      if (via !== '') values.via = via
       if (pattern !== '') values.suPromptPattern = draft.suPromptPattern
       const original = isRecord(draft.original) ? draft.original : {}
       const entry = {}
@@ -546,7 +528,7 @@ window.__ModuleLoader__.load({
       || localProblems.some((problem) => problem.key === draft.key)
 
     /**
-     * The line under a collapsed card's alias: how the session reaches the host.
+     * The line under a collapsed card's alias: the login address and whether the session switches to root.
      * @param draft - the host as the form holds it.
      * @param t - the translator.
      * @returns the summary, or a note that the address is still blank.
@@ -557,24 +539,8 @@ window.__ModuleLoader__.load({
       const port = draft.port.trim()
       const address = host === '' ? '' : `${user === '' ? '' : `${user}@`}${host}${port === '' ? '' : `:${port}`}`
       const parts = [address]
-      const via = draft.via.trim()
-      if (via !== '') parts.push(t('summaryVia', { name: via }))
       if (draft.su) parts.push(t('summarySu'))
       return parts.filter((part) => part !== '').join(' · ') || t('summaryEmpty')
-    }
-
-    /**
-     * The hosts a host can jump through: the other hosts of the form by alias.
-     * A jump host the file names but the form does not list stays among them, so
-     * it can be seen and changed.
-     * @param drafts - the hosts as the form holds them.
-     * @param draft - the host whose choices are wanted.
-     * @returns the aliases to offer.
-     */
-    function jumpOptions(drafts, draft) {
-      const aliases = [...new Set(drafts.filter((other) => other.key !== draft.key).map((other) => other.alias.trim()).filter((alias) => alias !== ''))]
-      const via = draft.via.trim()
-      return via !== '' && !aliases.includes(via) ? [via, ...aliases] : aliases
     }
 
     /**
@@ -919,7 +885,6 @@ window.__ModuleLoader__.load({
         undoMessage: ready && !raw && removed !== null ? messageOf(noticeOf('removed', { name: removed.draft.alias.trim() })) : null,
         count: ready && !raw ? { key: drafts.length === 1 ? 'countOne' : 'count', params: { n: drafts.length } } : null,
         dirtyMessage: dirty ? { key: 'dirty', params: {} } : null,
-        jump: Object.fromEntries(drafts.map((draft) => [draft.key, jumpOptions(drafts, draft)])),
       }
     }
 
@@ -1408,11 +1373,7 @@ window.__ModuleLoader__.load({
 
       /** One host of the list: a card that shows its form only while it is edited. */
       const host = (draft) => {
-        const viaId = idOf(draft.key, 'via')
-        const viaProblemId = problemIdOf(draft.key, 'via')
-        const viaProblem = problemIn(draft.key, 'via')
         const aliasId = idOf(draft.key, 'alias')
-        const options = view.jump[draft.key] ?? []
         const name = draft.alias.trim()
         const expanded = expandedOf(state, draft, local)
         // A card with a problem stays open, so the field to correct is never hidden; the way to close it is left out.
@@ -1482,24 +1443,8 @@ window.__ModuleLoader__.load({
             draft.su ? h('div', { className: 'dsh-ssh-grid' },
               input(draft, 'rootUsername', { placeholder: t('rootUsernamePlaceholder') }),
               input(draft, 'rootPassword', { required: true, secret: true })) : null,
-            // How the connection reaches the host, and how the su prompt is told apart.
-            h('div', { className: 'dsh-ssh-grid' },
-              h(Field, { id: viaId, label: t('field.via'), problemId: viaProblemId, problem: viaProblem ? textOfProblem(t, viaProblem) : null },
-                h('div', { className: 'dsh-ssh-select' },
-                  h('select', {
-                    id: viaId,
-                    className: 'dsh-ssh-input',
-                    value: draft.via.trim(),
-                    'data-invalid': viaProblem ? 'true' : undefined,
-                    'aria-invalid': viaProblem ? 'true' : undefined,
-                    'aria-describedby': viaProblem ? viaProblemId : undefined,
-                    disabled: busy,
-                    onChange: (event) => update({ type: 'edit', key: draft.key, field: 'via', value: event.target.value }),
-                  }, [
-                    h('option', { key: ' ', value: '' }, t('viaNone')),
-                    ...options.map((alias) => h('option', { key: alias, value: alias }, alias)),
-                  ]))),
-              input(draft, 'suPromptPattern', { placeholder: t('suPromptPatternPlaceholder') }))))
+            // How the su prompt is told apart from ordinary output.
+            input(draft, 'suPromptPattern', { placeholder: t('suPromptPatternPlaceholder') })))
       }
 
       let body = null
@@ -1608,7 +1553,7 @@ window.__ModuleLoader__.load({
 
     return {
       /** The form's arithmetic, separate from React so it can be checked without a browser. */
-      hostsEditor: { draftOf, entryOf, payloadOf, fingerprintOf, exportTextOf, keyProblems, localProblemsOf, expandedOf, summaryOfDraft, jumpOptions, copyName, importedOf, saveAs, messageOf, noticeOf, reduce, viewOf, INITIAL, call },
+      hostsEditor: { draftOf, entryOf, payloadOf, fingerprintOf, exportTextOf, keyProblems, localProblemsOf, expandedOf, summaryOfDraft, copyName, importedOf, saveAs, messageOf, noticeOf, reduce, viewOf, INITIAL, call },
       /** The data cleanup's arithmetic and wording, likewise without React. */
       dataCleanup: { formatBytes, summaryOf, failureText },
       inject: ['slots', 'locale'],

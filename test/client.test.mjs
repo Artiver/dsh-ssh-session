@@ -20,7 +20,7 @@ const plugin = registrations[0].factory((name) => {
   assert.equal(name, 'react')
   return {}
 })
-const { draftOf, entryOf, payloadOf, fingerprintOf, exportTextOf, keyProblems, localProblemsOf, expandedOf, summaryOfDraft, jumpOptions, copyName, importedOf, saveAs, messageOf, noticeOf, reduce, viewOf, INITIAL, call } = plugin.hostsEditor
+const { draftOf, entryOf, payloadOf, fingerprintOf, exportTextOf, keyProblems, localProblemsOf, expandedOf, summaryOfDraft, copyName, importedOf, saveAs, messageOf, noticeOf, reduce, viewOf, INITIAL, call } = plugin.hostsEditor
 
 const ENTRY = { host: '10.0.0.5', port: 2222, username: 'ubuntu', password: 'login-secret', rootPassword: 'root-secret' }
 const VALID = { host: '10.0.0.5', username: 'root', password: 'login-secret' }
@@ -185,18 +185,15 @@ test('the template is written where the system save dialog says, and a cancel wr
 })
 
 test('every rule the Host reports and every field it names has a sentence in both languages', () => {
-  const rules = ['required', 'port', 'account', 'regex', 'alias', 'duplicate', 'viaSelf', 'viaMissing', 'viaNested', 'rootPassword', 'object']
-  const fields = ['alias', 'host', 'port', 'username', 'password', 'rootUsername', 'rootPassword', 'via', 'suPromptPattern', 'entry']
+  const rules = ['required', 'port', 'account', 'regex', 'alias', 'duplicate', 'rootPassword', 'object']
+  const fields = ['alias', 'host', 'port', 'username', 'password', 'rootUsername', 'rootPassword', 'suPromptPattern', 'entry']
   // The rules are collected from the Host's own check of a table that breaks every rule but the form's own,
   // so a rule the Host spells differently from its sentence cannot slip by.
   const entry = (extra) => ({ host: '10.0.0.5', username: 'u', password: 'p', ...extra })
   const broken = tableProblems([
     { alias: 'bad name', entry: entry({}) },
-    { alias: 'ok', entry: entry({ via: 'jump' }) },
-    { alias: 'jump', entry: entry({ via: 'ok' }) },
     { alias: 'ok', entry: entry({}) },
-    { alias: 'self', entry: entry({ via: 'self' }) },
-    { alias: 'dangling', entry: entry({ via: 'nowhere' }) },
+    { alias: 'ok', entry: entry({}) },
     { alias: 'missing', entry: { host: '', username: 'u', password: 'p', port: 70000, rootUsername: '1; rm', suPromptPattern: '(' } },
     { alias: 'text', entry: 'not an object' },
   ])
@@ -242,7 +239,7 @@ test('every message the panel can show is a sentence of both languages', async (
   // A refusal that carries no system code still has a sentence.
   assert.deepEqual(messageOf({ code: 'read-failed' }), { key: 'loadFailed', params: { code: 'read error' } })
   for (const dictionary of Object.values(dictionaries)) {
-    for (const key of [...keys, 'count', 'countOne', 'dirty', 'loading', 'notJson', 'noHostsRecord', 'entryNotObject', 'file', 'fileMissing', 'suNote', 'title', 'retry', 'undo', 'reload', 'add', 'save', 'saveText', 'saving', 'template', 'import', 'export', 'keepEditing', 'discardReload', 'su', 'viaNone', 'show', 'hide']) {
+    for (const key of [...keys, 'count', 'countOne', 'dirty', 'loading', 'notJson', 'noHostsRecord', 'entryNotObject', 'file', 'fileMissing', 'suNote', 'title', 'retry', 'undo', 'reload', 'add', 'save', 'saveText', 'saving', 'template', 'import', 'export', 'keepEditing', 'discardReload', 'su', 'show', 'hide']) {
       assert.ok(key in dictionary, key)
     }
   }
@@ -257,16 +254,15 @@ test('every message the panel can show is a sentence of both languages', async (
 test('the form keeps an entry as text, and su is on only when the file has both root values', () => {
   assert.deepEqual(draftOf(ENTRY), {
     original: ENTRY, host: '10.0.0.5', port: '2222', username: 'ubuntu', password: 'login-secret',
-    rootUsername: '', rootPassword: 'root-secret', su: true, via: '', suPromptPattern: '',
+    rootUsername: '', rootPassword: 'root-secret', su: true, suPromptPattern: '',
   })
   // Without a root password the session keeps the login account, exactly as the Host decides it.
   assert.equal(draftOf(VALID).su, false)
   assert.equal(draftOf({ ...VALID, rootPassword: ' ' }).su, false)
   assert.equal(draftOf({ ...VALID, rootUsername: '', rootPassword: 'root-secret' }).su, false)
   // A value the file writes another way is still shown, and the password is kept as written.
-  assert.equal(draftOf({ host: 5, username: 'u', password: ' spaced ', via: null }).host, '5')
+  assert.equal(draftOf({ host: 5, username: 'u', password: ' spaced ' }).host, '5')
   assert.equal(draftOf({ ...VALID, password: ' spaced ' }).password, ' spaced ')
-  assert.equal(draftOf({ ...VALID, password: ' spaced ' }).via, '')
   // An entry that is not an object gives an empty form rather than an error.
   assert.equal(draftOf('text').host, '')
 })
@@ -278,16 +274,15 @@ test('the entry written back keeps what the form does not edit in place, and lea
   // Unknown keys keep their value and their place, and a setting the form clears is left out.
   const custom = { note: 'kept', host: '10.0.0.5', username: 'ubuntu', password: 'secret', extra: 1, rootPassword: 'root-secret', suPromptPattern: 'Password:' }
   const edited = draft(custom)
-  Object.assign(edited, { port: '22', rootUsername: 'admin', suPromptPattern: '  ', via: 'router' })
-  assert.deepEqual(entryOf(edited), { note: 'kept', host: '10.0.0.5', username: 'ubuntu', password: 'secret', extra: 1, rootPassword: 'root-secret', port: 22, rootUsername: 'admin', via: 'router' })
+  Object.assign(edited, { port: '22', rootUsername: 'admin', suPromptPattern: '  ' })
+  assert.deepEqual(entryOf(edited), { note: 'kept', host: '10.0.0.5', username: 'ubuntu', password: 'secret', extra: 1, rootPassword: 'root-secret', port: 22, rootUsername: 'admin' })
   // Turning su off drops both root settings; a blank root user keeps the default one.
-  assert.deepEqual(entryOf({ ...edited, su: false }), { note: 'kept', host: '10.0.0.5', port: 22, username: 'ubuntu', password: 'secret', extra: 1, via: 'router' })
+  assert.deepEqual(entryOf({ ...edited, su: false }), { note: 'kept', host: '10.0.0.5', port: 22, username: 'ubuntu', password: 'secret', extra: 1 })
   const blankUser = { ...edited, rootUsername: '  ' }
   assert.equal(entryOf(blankUser).rootUsername, undefined)
   assert.equal(entryOf(blankUser).rootPassword, 'root-secret')
-  // A port that is not a whole number is sent as typed, for the Host to report; a jump host is sent without stray spaces.
+  // A port that is not a whole number is sent as typed, for the Host to report.
   assert.equal(entryOf({ ...edited, port: '22.5' }).port, '22.5')
-  assert.equal(entryOf({ ...edited, via: ' router ' }).via, 'router')
   assert.deepEqual(payloadOf([draft(VALID), draft(ENTRY, 'nas-2', 'host-1')]), { entries: [{ alias: 'nas', entry: VALID }, { alias: 'nas-2', entry: ENTRY }] })
   // Keys named like members of every object are copied as the file holds them.
   const tricky = draft(JSON.parse('{"host":"h","username":"u","password":"p","constructor":"x","toString":"y","__proto__":{"a":1}}'))
@@ -360,7 +355,7 @@ test('what the panel shows follows from the state in every state it can be in', 
   }
   assert.deepEqual(viewOf(states.reading), {
     status: 'loading', raw: false, busy: false, dirty: false, canTemplate: false, canImport: false, canExport: false, canAdd: false, canCopy: false, canReload: false, canSave: false, canSaveText: false,
-    file: null, reason: null, loading: { key: 'loading', params: {} }, failure: null, notice: null, undo: false, undoMessage: null, count: null, dirtyMessage: null, jump: {},
+    file: null, reason: null, loading: { key: 'loading', params: {} }, failure: null, notice: null, undo: false, undoMessage: null, count: null, dirtyMessage: null,
   })
   // Reading again after a failure is possible only once something was shown.
   assert.equal(viewOf(states.failed).failure.key, 'network')
@@ -393,18 +388,17 @@ test('what the panel shows follows from the state in every state it can be in', 
   const resolved = reduce(states.added, { type: 'edit', key: 'new-0', field: 'rootPassword', value: 'secret' })
   assert.equal(viewOf(resolved).canSave, true)
   assert.equal(viewOf(reduce(resolved, { type: 'add' })).canSave, false)
-  assert.deepEqual(viewOf(loaded).jump, { 'host-0': ['nas-2'], 'host-1': ['nas'] })
 })
 
 test('a problem stays under its host and leaves the field that was corrected', () => {
-  const snapshot = { hosts: [{ alias: 'nas', entry: VALID }, { alias: 'box', entry: { ...VALID, via: 'nas', note: 1 } }], problems: [{ index: 1, field: 'via', rule: 'viaNested', name: 'nas' }] }
+  const snapshot = { hosts: [{ alias: 'nas', entry: VALID }, { alias: 'box', entry: { ...VALID, host: '', note: 1 } }], problems: [{ index: 1, field: 'host', rule: 'required' }] }
   const loaded = reduce(INITIAL, { type: 'loaded', snapshot })
-  assert.deepEqual(loaded.problems, [{ key: 'host-1', field: 'via', rule: 'viaNested', name: 'nas' }])
+  assert.deepEqual(loaded.problems, [{ key: 'host-1', field: 'host', rule: 'required', name: undefined }])
   assert.equal(viewOf(loaded).dirty, false)
   // A refused table lists every problem; they replace the ones shown before, and the first gets the focus.
   const refused = reduce(loaded, {
     type: 'refused',
-    answer: { ok: false, code: 'invalid', problems: [{ index: 0, field: 'password', rule: 'required' }, { index: 7, field: 'host', rule: 'required' }, { index: 1, field: 'via' }] },
+    answer: { ok: false, code: 'invalid', problems: [{ index: 0, field: 'password', rule: 'required' }, { index: 7, field: 'host', rule: 'required' }, { index: 1, field: 'host' }] },
   })
   assert.deepEqual(refused.problems, [{ key: 'host-0', field: 'password', rule: 'required', name: undefined }])
   assert.deepEqual(refused.notice, { code: 'invalid', level: 'alert', auto: true, clearOn: 'edit', count: 3, detail: undefined, status: undefined })
@@ -485,7 +479,6 @@ test('a host is a card that shows its form only while it is edited', () => {
   // The line under a closed card's alias says how the session reaches the host.
   assert.equal(summaryOfDraft(loaded.drafts[0], t), 'root@10.0.0.5')
   assert.equal(summaryOfDraft(loaded.drafts[1], t), 'ubuntu@10.0.0.5:2222 · summarySu')
-  assert.equal(summaryOfDraft({ ...loaded.drafts[0], via: ' jump ', su: false }, t), 'root@10.0.0.5 · summaryVia')
   assert.equal(summaryOfDraft({ ...loaded.drafts[0], host: '', username: '', su: false }, t), 'summaryEmpty')
   // Opening a card shows its form, and closing it hides the form without losing what was typed.
   const opened = reduce(loaded, { type: 'expand', key: 'host-0', open: true })
@@ -570,9 +563,9 @@ test('a host is copied with every setting of its host and a name that no other h
 })
 
 test('a host file is read as the hosts to import, and a file that is not one says why', () => {
-  const hosts = { nas: VALID, vps: { ...ENTRY, via: 'nas' } }
+  const hosts = { nas: VALID, vps: ENTRY }
   const text = JSON.stringify({ _comment: 'not a host', hosts })
-  assert.deepEqual(importedOf(text), { ok: true, entries: [{ alias: 'nas', entry: VALID }, { alias: 'vps', entry: { ...ENTRY, via: 'nas' } }] })
+  assert.deepEqual(importedOf(text), { ok: true, entries: [{ alias: 'nas', entry: VALID }, { alias: 'vps', entry: ENTRY }] })
   // A byte order mark in front of the JSON is not part of it.
   assert.deepEqual(importedOf(`\uFEFF${text}`), importedOf(text))
   // A bare record is not a host file: the template shows the shape the Host reads.
@@ -616,7 +609,7 @@ test('the hosts the form shows are written as the host file, with the keys the f
 test('an import adds hosts and replaces the ones with the same alias, and waits for save', () => {
   const loaded = showing([{ alias: 'nas', entry: VALID }, { alias: 'router', entry: ENTRY }])
   // Problems were found for the hosts the file held; the replaced host's problem is no longer about it.
-  loaded.problems = [{ key: 'host-0', field: 'host', rule: 'required' }, { key: 'host-1', field: 'via', rule: 'viaMissing', name: 'gone' }]
+  loaded.problems = [{ key: 'host-0', field: 'host', rule: 'required' }, { key: 'host-1', field: 'port', rule: 'port' }]
   const imported = reduce(loaded, { type: 'import', entries: [
     { alias: 'nas', entry: { ...VALID, host: '10.0.0.9' } },
     { alias: 'vps', entry: ENTRY },
@@ -626,7 +619,7 @@ test('an import adds hosts and replaces the ones with the same alias, and waits 
   // The imported hosts take fresh keys, so their controls are drawn anew and can take the focus.
   assert.deepEqual(imported.drafts.map((host) => host.key), ['new-0', 'host-1', 'new-1'])
   assert.equal(imported.fresh, 2)
-  assert.deepEqual(imported.problems, [{ key: 'host-1', field: 'via', rule: 'viaMissing', name: 'gone' }])
+  assert.deepEqual(imported.problems, [{ key: 'host-1', field: 'port', rule: 'port' }])
   assert.deepEqual(imported.notice, { code: 'importedReplaced', level: 'status', auto: true, clearOn: 'action', count: 2, replaced: 1 })
   assert.equal(viewOf(imported).dirty, true)
   assert.deepEqual(imported.focus, { id: 'dsh-ssh-new-0-alias', serial: 1 })

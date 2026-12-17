@@ -28,7 +28,7 @@
 }
 ```
 
-2. 核对每台主机的连接方式。`port` 默认为 22，`rootUsername` 默认为 `root`。可选的 `via` 指定另一台作为跳板的主机别名。`rootUsername` 和 `rootPassword` 都有值时才执行 `su`；以 root 直接登录的主机只需填写 `username` 和 `password`。
+2. 核对每台主机的连接方式。`port` 默认为 22，`rootUsername` 默认为 `root`。`rootUsername` 和 `rootPassword` 都有值时才执行 `su`；以 root 直接登录的主机只需填写 `username` 和 `password`。
 
 3. 新建会话，例如输入：“打开到 nas 的 SSH 会话，看看磁盘占用。”
 

@@ -15,8 +15,7 @@
       "username": "ubuntu",
       "password": "replace-with-the-login-password",
       "rootUsername": "root",
-      "rootPassword": "replace-with-the-root-password",
-      "via": "router"
+      "rootPassword": "replace-with-the-root-password"
     },
     "vps": {
       "host": "10.0.113.10",

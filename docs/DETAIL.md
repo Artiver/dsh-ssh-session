@@ -28,7 +28,7 @@ Persistent root shells on the hosts you configure, driven by the agent through t
 }
 ```
 
-2. Check how each host is entered. `port` defaults to 22 and `rootUsername` to `root`. An optional `via` names another alias to connect through. `su` runs only when both `rootUsername` and `rootPassword` have a value; a host that is logged in to as root needs `username` and `password` only.
+2. Check how each host is entered. `port` defaults to 22 and `rootUsername` to `root`. `su` runs only when both `rootUsername` and `rootPassword` have a value; a host that is logged in to as root needs `username` and `password` only.
 
 3. Start a new session and ask, for example: “Open an SSH session to nas and show disk usage.”
 

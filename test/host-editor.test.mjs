@@ -70,14 +70,14 @@ test('a missing host file reads as an empty table that saving creates', (t) => {
 test('the editor reads the entries in file order with the problems between them', (t) => {
   const { file } = directoryWith(t)
   writeLater(file, JSON.stringify({ _comment: 'kept', hosts: {
-    nas: { ...VALID, via: 'router', note: 'unknown keys stay' },
+    nas: { ...VALID, note: 'unknown keys stay' },
     router: { ...VALID, host: '10.0.0.1' },
   } }))
   const snapshot = readForEditor(file)
   assert.equal(snapshot.exists, true)
   assert.equal(snapshot.revision, revisionOf(file))
   assert.deepEqual(snapshot.hosts, [
-    { alias: 'nas', entry: { ...VALID, via: 'router', note: 'unknown keys stay' } },
+    { alias: 'nas', entry: { ...VALID, note: 'unknown keys stay' } },
     { alias: 'router', entry: { ...VALID, host: '10.0.0.1' } },
   ])
   assert.deepEqual(snapshot.problems, [])
@@ -105,54 +105,47 @@ function revisionOf(file) {
   return createHash('sha256').update(readFileSync(file)).digest('hex').slice(0, 16)
 }
 
-test('a table is checked by alias, by entry, and by the jump hosts between them', () => {
+test('a table is checked by alias and by entry', () => {
   const entry = (extra) => ({ ...VALID, ...extra })
   const table = [
-    { alias: 'ok', entry: entry({ via: 'jump' }) },
-    { alias: 'jump', entry: entry({ via: 'ok' }) },
     { alias: 'bad name', entry: entry({}) },
+    { alias: 'ok', entry: entry({}) },
     { alias: 'ok', entry: entry({}) },
     { alias: 'missing', entry: { host: '', username: 'u', password: 'p', port: 70000, rootPassword: 1, suPromptPattern: '(' } },
     { alias: 'account', entry: entry({ rootUsername: '1; rm' }) },
-    { alias: 'self', entry: entry({ via: 'self' }) },
-    { alias: 'dangling', entry: entry({ via: 'nowhere' }) },
     { alias: 'text', entry: 'not an object' },
   ]
   assert.deepEqual(tableProblems(table), [
-    { index: 2, field: 'alias', rule: 'alias' },
-    { index: 3, field: 'alias', rule: 'duplicate' },
-    { index: 0, field: 'via', rule: 'viaNested', name: 'jump' },
-    { index: 1, field: 'via', rule: 'viaNested', name: 'ok' },
+    { index: 0, field: 'alias', rule: 'alias' },
+    { index: 2, field: 'alias', rule: 'duplicate' },
     // Every field of an entry is reported, not only the first broken one.
-    { index: 4, field: 'host', rule: 'required' },
-    { index: 4, field: 'rootPassword', rule: 'required' },
-    { index: 4, field: 'port', rule: 'port' },
-    { index: 4, field: 'suPromptPattern', rule: 'regex' },
-    { index: 5, field: 'rootUsername', rule: 'account' },
-    { index: 6, field: 'via', rule: 'viaSelf', name: 'self' },
-    { index: 7, field: 'via', rule: 'viaMissing', name: 'nowhere' },
-    { index: 8, field: 'entry', rule: 'object' },
+    { index: 3, field: 'host', rule: 'required' },
+    { index: 3, field: 'rootPassword', rule: 'required' },
+    { index: 3, field: 'port', rule: 'port' },
+    { index: 3, field: 'suPromptPattern', rule: 'regex' },
+    { index: 4, field: 'rootUsername', rule: 'account' },
+    { index: 5, field: 'entry', rule: 'object' },
   ])
-  // A jump host named with a value that is not text is reported as a field problem only.
-  assert.deepEqual(tableProblems([{ alias: 'nas', entry: entry({ via: 5 }) }]), [{ index: 0, field: 'via', rule: 'required' }])
+  // A setting named with a value that is not text is reported as a field problem only.
+  assert.deepEqual(tableProblems([{ alias: 'nas', entry: entry({ suPromptPattern: 5 }) }]), [{ index: 0, field: 'suPromptPattern', rule: 'required' }])
 })
 
 test('saving writes the table, keeps what the form does not edit, and leaves no temporary file', (t) => {
   const { directory, file } = directoryWith(t)
-  writeLater(file, JSON.stringify({ _comment: 'kept', hosts: { nas: { ...VALID, via: 'router', note: 'kept too' } }, extra: 1 }))
+  writeLater(file, JSON.stringify({ _comment: 'kept', hosts: { nas: { ...VALID, note: 'kept too' } }, extra: 1 }))
   const loaded = readForEditor(file)
   saveEntries(file, {
     revision: loaded.revision,
     entries: [
       { alias: 'router', entry: { host: '10.0.0.1', port: 2222, username: 'admin', password: 'router-secret' } },
-      { alias: 'nas', entry: { note: 'kept too', host: '10.0.0.5', username: 'ubuntu', password: 'new-secret', via: 'router', rootPassword: 'root-secret' } },
+      { alias: 'nas', entry: { note: 'kept too', host: '10.0.0.5', username: 'ubuntu', password: 'new-secret', rootPassword: 'root-secret' } },
     ],
   })
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), {
     _comment: 'kept',
     hosts: {
       router: { host: '10.0.0.1', port: 2222, username: 'admin', password: 'router-secret' },
-      nas: { note: 'kept too', host: '10.0.0.5', username: 'ubuntu', password: 'new-secret', via: 'router', rootPassword: 'root-secret' },
+      nas: { note: 'kept too', host: '10.0.0.5', username: 'ubuntu', password: 'new-secret', rootPassword: 'root-secret' },
     },
     extra: 1,
   })

@@ -79,18 +79,9 @@ test('an invalid entry is reported by alias and field without any value', () => 
   assert.throws(() => validateEntry('bad alias!', VALID), /host entry name/)
 })
 
-test('loadEntry resolves the jump host and refuses missing or nested jumps', (t) => {
-  const file = tableWith(t, {
-    router: VALID,
-    nas: { ...VALID, host: '10.0.0.20', via: 'router' },
-    loop: { ...VALID, via: 'nas' },
-    dangling: { ...VALID, via: 'nowhere' },
-  })
-  const { entry, jump } = loadEntry(file, 'nas')
-  assert.equal(entry.via, 'router')
-  assert.equal(jump.host, '10.0.0.5')
-  assert.throws(() => loadEntry(file, 'loop'), /cannot itself use "via"/)
-  assert.throws(() => loadEntry(file, 'dangling'), /jumps through "nowhere", which is not configured/)
+test('loadEntry resolves one configured alias and refuses an unknown one', (t) => {
+  const file = tableWith(t, { nas: { ...VALID, host: '10.0.0.20' } })
+  assert.equal(loadEntry(file, 'nas').host, '10.0.0.20')
   assert.throws(() => loadEntry(file, 'unknown'), /host "unknown" is not configured/)
 })
 
@@ -173,5 +164,5 @@ test('a byte order mark in front of the JSON is not part of it', (t) => {
   const file = tableWith(t, { nas: VALID })
   writeLater(file, `\uFEFF${JSON.stringify({ hosts: { nas: VALID } })}`)
   assert.deepEqual(listAliases(file).aliases, ['nas'])
-  assert.equal(loadEntry(file, 'nas').entry.host, '10.0.0.5')
+  assert.equal(loadEntry(file, 'nas').host, '10.0.0.5')
 })
