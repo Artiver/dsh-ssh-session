@@ -130,6 +130,27 @@ test('a table is checked by alias and by entry', () => {
   assert.deepEqual(tableProblems([{ alias: 'nas', entry: entry({ suPromptPattern: 5 }) }]), [{ index: 0, field: 'suPromptPattern', rule: 'required' }])
 })
 
+test('the editor reports each proxy subfield and the proxy object as a whole', () => {
+  const entry = (proxy) => ({ ...VALID, proxy })
+  assert.deepEqual(tableProblems([{ alias: 'nas', entry: entry({ host: '', port: 0, username: '', password: 'proxy-secret' }) }]), [
+    { index: 0, field: 'proxyHost', rule: 'required' },
+    { index: 0, field: 'proxyPort', rule: 'port' },
+    { index: 0, field: 'proxyUsername', rule: 'required' },
+  ])
+  assert.deepEqual(tableProblems([{ alias: 'nas', entry: entry('socks5://127.0.0.1:1080') }]), [{ index: 0, field: 'proxy', rule: 'proxyObject' }])
+  assert.deepEqual(tableProblems([{ alias: 'nas', entry: entry({ type: 'http', host: 'proxy' }) }]), [{ index: 0, field: 'proxy', rule: 'proxyType' }])
+  assert.deepEqual(tableProblems([{ alias: 'nas', entry: entry({ host: 'proxy', password: 'proxy-secret' }) }]), [{ index: 0, field: 'proxyUsername', rule: 'proxyUsername' }])
+})
+
+test('a valid proxy setting is written and read back without a problem', (t) => {
+  const { file } = directoryWith(t)
+  const proxy = { type: 'socks5', host: '127.0.0.1', port: 7890, username: 'proxy-user', password: 'proxy-secret' }
+  saveEntries(file, { revision: null, entries: [{ alias: 'nas', entry: { ...VALID, proxy } }] })
+  const snapshot = readForEditor(file)
+  assert.deepEqual(snapshot.problems, [])
+  assert.deepEqual(snapshot.hosts, [{ alias: 'nas', entry: { ...VALID, proxy } }])
+})
+
 test('saving writes the table, keeps what the form does not edit, and leaves no temporary file', (t) => {
   const { directory, file } = directoryWith(t)
   writeLater(file, JSON.stringify({ _comment: 'kept', hosts: { nas: { ...VALID, note: 'kept too' } }, extra: 1 }))

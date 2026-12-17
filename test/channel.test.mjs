@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { ChannelSession, holdIncomplete, openChannelSession, printable, tailBytes } from '../lib/channel-session.js'
 import { loadEntry } from '../lib/hosts.js'
 import { ssh2Directory, startFakeHost } from './fake-host.mjs'
+import { startFakeSocks } from './fake-socks.mjs'
 
 const ACCOUNT = { username: 'ubuntu', password: 'login-secret', rootPassword: 'root-secret' }
 
@@ -63,6 +64,50 @@ test('the Host process opens a root shell, answers su once and keeps every passw
   assert.deepEqual(host.log.filter(([kind]) => kind === 'su'), [['su', 'accepted']])
   assert.deepEqual(session.status(), { kind: 'running' })
   await session.close('test done')
+})
+
+test('a host with a SOCKS5 proxy is reached through the proxy, which resolves the hostname', async (t) => {
+  const host = await startFakeHost(ACCOUNT)
+  t.after(host.close)
+  const proxy = await startFakeSocks({ resolve: () => '127.0.0.1' })
+  t.after(proxy.close)
+  const config = configFor(t, host.port, ACCOUNT)
+  writeFileSync(config.hostsFile, JSON.stringify({ hosts: {
+    fake: { host: 'ssh-target.test', port: host.port, ...ACCOUNT, proxy: { host: '127.0.0.1', port: proxy.port } },
+  } }))
+
+  const session = await openChannelSession(config, loadEntry(config.hostsFile, 'fake'))
+  t.after(() => session.close('test teardown'))
+  assert.equal(session.marker, true)
+  assert.match(session.motd, /root@fake:~#/)
+  // The client sent the hostname to the proxy instead of resolving it locally.
+  assert.deepEqual(proxy.log, [{ atyp: 3, host: 'ssh-target.test', port: host.port }])
+  const result = await session.startSend({ text: 'whoami', submit: true }).done
+  assert.match(result.viewport, /root/)
+  await session.close('test done')
+})
+
+test('a proxy that rejects the account fails the session without leaking its password', async (t) => {
+  const host = await startFakeHost(ACCOUNT)
+  t.after(host.close)
+  const proxy = await startFakeSocks({ username: 'proxy-user', password: 'proxy-secret', resolve: () => '127.0.0.1' })
+  t.after(proxy.close)
+  const config = configFor(t, host.port, ACCOUNT)
+  writeFileSync(config.hostsFile, JSON.stringify({ hosts: {
+    fake: {
+      host: 'ssh-target.test',
+      port: host.port,
+      ...ACCOUNT,
+      proxy: { host: '127.0.0.1', port: proxy.port, username: 'proxy-user', password: 'wrong-secret' },
+    },
+  } }))
+
+  await assert.rejects(openChannelSession(config, loadEntry(config.hostsFile, 'fake')), (error) => {
+    assert.equal(error.message, 'the SOCKS5 proxy rejected the proxy account or password')
+    assert.ok(!error.message.includes('wrong-secret'))
+    return true
+  })
+  assert.deepEqual(host.log, [])
 })
 
 test('without a root password the session opens the login shell directly, without su and without waiting for a password prompt', async (t) => {

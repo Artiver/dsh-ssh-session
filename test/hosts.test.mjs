@@ -65,6 +65,39 @@ test('su runs only when both rootUsername and rootPassword have a value', () => 
   assert.throws(() => validateEntry('nas', { ...VALID, rootUsername: null }), /hosts\[nas\]\.rootUsername must be a non-empty string/)
 })
 
+test('a SOCKS5 proxy is optional, defaults its port and type, and keeps its credentials off the message', () => {
+  assert.equal(validateEntry('nas', VALID).proxy, undefined)
+  assert.deepEqual(validateEntry('nas', { ...VALID, proxy: { host: '127.0.0.1', port: 7890, username: 'proxy-user', password: 'proxy-secret' } }).proxy, {
+    type: 'socks5', host: '127.0.0.1', port: 7890, username: 'proxy-user', password: 'proxy-secret',
+  })
+  assert.deepEqual(validateEntry('nas', { ...VALID, proxy: { host: 'proxy' } }).proxy, { type: 'socks5', host: 'proxy', port: 1080 })
+  // An account without a password is no-auth only when the password is left out; with the account, an empty password is kept.
+  assert.deepEqual(validateEntry('nas', { ...VALID, proxy: { host: 'proxy', username: 'proxy-user' } }).proxy, {
+    type: 'socks5', host: 'proxy', port: 1080, username: 'proxy-user', password: '',
+  })
+
+  const cases = [
+    [{ proxy: null }, 'hosts[nas].proxy must be an object', 'proxy', 'proxyObject'],
+    [{ proxy: 'socks5://127.0.0.1:1080' }, 'hosts[nas].proxy must be an object', 'proxy', 'proxyObject'],
+    [{ proxy: { type: 'http', host: 'proxy' } }, 'hosts[nas].proxy.type must be "socks5"', 'proxy', 'proxyType'],
+    [{ proxy: { host: '' } }, 'hosts[nas].proxy.host must be a non-empty string', 'proxyHost', 'required'],
+    [{ proxy: { host: 'proxy', port: 0 } }, 'hosts[nas].proxy.port must be an integer from 1 to 65535', 'proxyPort', 'port'],
+    [{ proxy: { host: 'proxy', username: '' } }, 'hosts[nas].proxy.username must be a non-empty string', 'proxyUsername', 'required'],
+    [{ proxy: { host: 'proxy', password: 'proxy-secret' } }, 'hosts[nas].proxy.username is required when proxy.password is set', 'proxyUsername', 'proxyUsername'],
+    [{ proxy: { host: 'proxy', username: 'proxy-user', password: 5 } }, 'hosts[nas].proxy.password must be a string', 'proxyPassword', 'proxyPassword'],
+  ]
+  for (const [raw, message, field, rule] of cases) {
+    assert.throws(() => validateEntry('nas', { ...VALID, ...raw }), (error) => {
+      assert.ok(error instanceof HostsError)
+      assert.equal(error.message, message)
+      assert.equal(error.field, field)
+      assert.equal(error.rule, rule)
+      assert.ok(!error.message.includes('proxy-secret'))
+      return true
+    })
+  }
+})
+
 test('an invalid entry is reported by alias and field without any value', () => {
   const cases = [
     [{ ...VALID, host: '' }, 'hosts[nas].host must be a non-empty string'],

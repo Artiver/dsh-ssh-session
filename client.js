@@ -42,7 +42,7 @@ window.__ModuleLoader__.load({
     /** The name the browser offers an exported host file under; it is the name the Host reads. */
     const EXPORT_FILENAME = 'ssh-hosts.json'
     /** Keys of a host entry the form edits. Any other key of an entry is written back as the file holds it. */
-    const EDITED = ['host', 'port', 'username', 'password', 'rootUsername', 'rootPassword', 'suPromptPattern']
+    const EDITED = ['host', 'port', 'username', 'password', 'rootUsername', 'rootPassword', 'suPromptPattern', 'proxy']
     /** Why a file is shown as text instead of as a form. */
     const RAW_REASONS = { 'not-json': 'notJson', 'no-hosts-record': 'noHostsRecord', 'entry-not-object': 'entryNotObject' }
     /** The package name of this plugin: the detail page the data cleanup belongs to. */
@@ -141,12 +141,17 @@ window.__ModuleLoader__.load({
       noHostsRecord: '主机文件的顶层需要是含有 "hosts" 对象的 JSON。可以直接修改下面的内容，然后保存。',
       entryNotObject: '主机 {name} 的条目不是对象。可以直接修改下面的内容，然后保存。',
       su: '登录后用 su 切换到 root',
+      proxy: '通过 SOCKS5 代理连接',
+      proxyNote: '仅支持 SOCKS5；目标主机名交给代理解析。代理账号和密码可留空，此时不使用认证；代理密码和登录密码一样保存在主机文件中。',
+      summaryProxy: '经 SOCKS5 代理',
       show: '显示',
       hide: '隐藏',
       showField: '显示{field}',
       hideField: '隐藏{field}',
       aliasPlaceholder: '模型用它指定这台主机，例如 nas',
       portPlaceholder: '22',
+      proxyHostPlaceholder: '127.0.0.1',
+      proxyPortPlaceholder: '1080',
       rootUsernamePlaceholder: 'root',
       suPromptPatternPlaceholder: '留空时匹配行尾的 password: 或“密码：”',
       'field.alias': '别名',
@@ -157,6 +162,11 @@ window.__ModuleLoader__.load({
       'field.rootUsername': 'root 账号',
       'field.rootPassword': 'root 密码',
       'field.suPromptPattern': 'su 提示符正则',
+      'field.proxy': '代理',
+      'field.proxyHost': '代理地址',
+      'field.proxyPort': '代理端口',
+      'field.proxyUsername': '代理账号',
+      'field.proxyPassword': '代理密码',
       'field.entry': '条目',
       'problem.required': '{field}不能为空。',
       'problem.port': '端口必须是 1 到 65535 的整数。',
@@ -165,6 +175,10 @@ window.__ModuleLoader__.load({
       'problem.alias': '别名只能使用字母、数字、点、下划线和连字符，并以字母或数字开头。',
       'problem.duplicate': '这个别名已被另一台主机使用。',
       'problem.rootPassword': 'root 密码不能为空，请填写，或者取消勾选 su。',
+      'problem.proxyObject': '代理配置需要是一个对象。',
+      'problem.proxyType': '代理类型必须是 socks5。',
+      'problem.proxyUsername': '填写代理密码时必须同时填写代理账号。',
+      'problem.proxyPassword': '代理密码必须是文本。',
       'problem.object': '这个条目需要是一个对象。',
     }
 
@@ -258,12 +272,17 @@ window.__ModuleLoader__.load({
       noHostsRecord: 'The host file must be a JSON object with a "hosts" object. You can change the text below and save it.',
       entryNotObject: 'The entry of host {name} is not an object. You can change the text below and save it.',
       su: 'Switch to root with su after login',
+      proxy: 'Connect through a SOCKS5 proxy',
+      proxyNote: 'Only SOCKS5 is supported; the proxy resolves the target hostname. Leave the proxy user and password blank for no authentication; the proxy password is kept in the host file like the login password.',
+      summaryProxy: 'via SOCKS5',
       show: 'Show',
       hide: 'Hide',
       showField: '{field}: show',
       hideField: '{field}: hide',
       aliasPlaceholder: 'The model names the host with it, e.g. nas',
       portPlaceholder: '22',
+      proxyHostPlaceholder: '127.0.0.1',
+      proxyPortPlaceholder: '1080',
       rootUsernamePlaceholder: 'root',
       suPromptPatternPlaceholder: 'Default: a line ending in "password:" or "密码："',
       'field.alias': 'Alias',
@@ -274,6 +293,11 @@ window.__ModuleLoader__.load({
       'field.rootUsername': 'Root user',
       'field.rootPassword': 'Root password',
       'field.suPromptPattern': 'su prompt pattern',
+      'field.proxy': 'Proxy',
+      'field.proxyHost': 'Proxy host',
+      'field.proxyPort': 'Proxy port',
+      'field.proxyUsername': 'Proxy user',
+      'field.proxyPassword': 'Proxy password',
       'field.entry': 'Entry',
       'problem.required': '{field} is required.',
       'problem.port': 'Port must be an integer from 1 to 65535.',
@@ -282,6 +306,10 @@ window.__ModuleLoader__.load({
       'problem.alias': 'An alias may use letters, digits, ".", "_" and "-", and starts with a letter or digit.',
       'problem.duplicate': 'Another host uses this alias.',
       'problem.rootPassword': 'Enter the root password, or turn su off.',
+      'problem.proxyObject': 'The proxy setting must be an object.',
+      'problem.proxyType': 'The proxy type must be socks5.',
+      'problem.proxyUsername': 'Enter the proxy user when a proxy password is set.',
+      'problem.proxyPassword': 'The proxy password must be text.',
       'problem.object': 'The entry must be an object.',
     }
 
@@ -374,7 +402,9 @@ window.__ModuleLoader__.load({
      */
     function draftOf(original) {
       const entry = isRecord(original) ? original : {}
+      const proxy = isRecord(entry.proxy) ? entry.proxy : undefined
       const text = (name) => entry[name] === undefined || entry[name] === null ? '' : String(entry[name])
+      const proxyText = (name) => proxy === undefined || proxy[name] === undefined || proxy[name] === null ? '' : String(proxy[name])
       // The root user is blank when the file leaves it out: the field shows the default, and a blank value is left out again.
       const rootUsername = entry.rootUsername === undefined ? '' : text('rootUsername')
       const rootPassword = text('rootPassword')
@@ -390,6 +420,12 @@ window.__ModuleLoader__.load({
         // user is the default or given.
         su: (entry.rootUsername === undefined || rootUsername.trim() !== '') && rootPassword.trim() !== '',
         suPromptPattern: text('suPromptPattern'),
+        // A proxy written as anything but an object is still shown, so the problem is not hidden behind a closed card.
+        proxyEnabled: entry.proxy !== undefined,
+        proxyHost: proxyText('host'),
+        proxyPort: proxyText('port'),
+        proxyUsername: proxyText('username'),
+        proxyPassword: proxyText('password'),
       }
     }
 
@@ -439,6 +475,25 @@ window.__ModuleLoader__.load({
         values.rootPassword = draft.rootPassword
       }
       if (pattern !== '') values.suPromptPattern = draft.suPromptPattern
+      if (draft.proxyEnabled) {
+        // The proxy is written even while its address is blank: the Host then reports the field
+        // instead of the form silently saving a direct connection.
+        const proxy = {}
+        const previous = isRecord(draft.original) && isRecord(draft.original.proxy) ? draft.original.proxy : {}
+        // A key of the proxy that the form does not edit stays where and as the file holds it.
+        for (const key of Object.keys(previous)) {
+          if (!['type', 'host', 'port', 'username', 'password'].includes(key)) setKey(proxy, key, previous[key])
+        }
+        setKey(proxy, 'type', 'socks5')
+        setKey(proxy, 'host', draft.proxyHost)
+        const proxyPort = draft.proxyPort.trim()
+        if (proxyPort !== '') setKey(proxy, 'port', Number.isInteger(Number(proxyPort)) ? Number(proxyPort) : proxyPort)
+        if (draft.proxyUsername.trim() !== '' || draft.proxyPassword !== '') {
+          if (draft.proxyUsername.trim() !== '') setKey(proxy, 'username', draft.proxyUsername)
+          setKey(proxy, 'password', draft.proxyPassword)
+        }
+        values.proxy = proxy
+      }
       const original = isRecord(draft.original) ? draft.original : {}
       const entry = {}
       for (const key of Object.keys(original)) {
@@ -528,7 +583,8 @@ window.__ModuleLoader__.load({
       || localProblems.some((problem) => problem.key === draft.key)
 
     /**
-     * The line under a collapsed card's alias: the login address and whether the session switches to root.
+     * The line under a collapsed card's alias: the login address, whether it goes
+     * through a proxy, and whether the session switches to root.
      * @param draft - the host as the form holds it.
      * @param t - the translator.
      * @returns the summary, or a note that the address is still blank.
@@ -539,6 +595,7 @@ window.__ModuleLoader__.load({
       const port = draft.port.trim()
       const address = host === '' ? '' : `${user === '' ? '' : `${user}@`}${host}${port === '' ? '' : `:${port}`}`
       const parts = [address]
+      if (draft.proxyEnabled) parts.push(t('summaryProxy'))
       if (draft.su) parts.push(t('summarySu'))
       return parts.filter((part) => part !== '').join(' · ') || t('summaryEmpty')
     }
@@ -729,7 +786,12 @@ window.__ModuleLoader__.load({
         case 'edit': {
           const drafts = state.drafts.map((draft) => draft.key === action.key ? { ...draft, [action.field]: action.value } : draft)
           // A field that was changed is no longer known to be wrong.
-          const problems = state.problems.filter((problem) => !(problem.key === action.key && problem.field === action.field))
+          // Turning the proxy off hides its fields, so a problem inside the proxy goes with them.
+          const problems = state.problems.filter((problem) => !(problem.key === action.key && (
+            problem.field === action.field
+            || (action.field === 'proxyEnabled' && action.value === false && typeof problem.field === 'string'
+              && (problem.field === 'proxy' || problem.field.startsWith('proxy')))
+          )))
           return { ...state, drafts, problems, notice: noticeAfterEdit(state.notice) }
         }
         case 'remove': {
@@ -1379,6 +1441,7 @@ window.__ModuleLoader__.load({
         // A card with a problem stays open, so the field to correct is never hidden; the way to close it is left out.
         const hasProblems = state.problems.some((problem) => problem.key === draft.key) || local.some((problem) => problem.key === draft.key)
         const entryProblem = problems.find((problem) => problem.key === draft.key && problem.field === 'entry') ?? null
+        const proxyProblem = problemIn(draft.key, 'proxy')
         // A problem in a root field is shown beside the su box while su is off and the field is not drawn.
         const hiddenRoot = draft.su ? [] : problems.filter((problem) => problem.key === draft.key && (problem.field === 'rootPassword' || problem.field === 'rootUsername'))
         const copyButton = h(Button, {
@@ -1430,6 +1493,28 @@ window.__ModuleLoader__.load({
             h('div', { className: 'dsh-ssh-grid' },
               input(draft, 'username', { required: true }),
               input(draft, 'password', { required: true, secret: true })),
+            // The hop between this Host and the SSH server. The proxy is optional and independent of su.
+            h('label', { className: 'dsh-ssh-check' },
+              h('input', {
+                id: idOf(draft.key, 'proxy'),
+                type: 'checkbox',
+                checked: draft.proxyEnabled,
+                'aria-describedby': proxyProblem ? problemIdOf(draft.key, 'proxy') : undefined,
+                'aria-invalid': proxyProblem ? 'true' : undefined,
+                disabled: busy,
+                onChange: () => update({ type: 'edit', key: draft.key, field: 'proxyEnabled', value: !draft.proxyEnabled }),
+              }),
+              t('proxy')),
+            proxyProblem ? h('p', { id: problemIdOf(draft.key, 'proxy'), className: 'dsh-ssh-problem' }, textOfProblem(t, proxyProblem)) : null,
+            draft.proxyEnabled ? [
+              h('div', { key: 'proxy-address', className: 'dsh-ssh-grid' },
+                input(draft, 'proxyHost', { required: true, placeholder: t('proxyHostPlaceholder') }),
+                input(draft, 'proxyPort', { narrow: true, placeholder: t('proxyPortPlaceholder'), inputMode: 'numeric' })),
+              h('div', { key: 'proxy-auth', className: 'dsh-ssh-grid' },
+                input(draft, 'proxyUsername'),
+                input(draft, 'proxyPassword', { secret: true })),
+              h('p', { key: 'proxy-note', className: 'dsh-ssh-note' }, t('proxyNote')),
+            ] : null,
             h('label', { className: 'dsh-ssh-check' },
               h('input', {
                 type: 'checkbox',

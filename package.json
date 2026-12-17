@@ -1,7 +1,7 @@
 {
   "name": "dsh-ssh-session",
   "version": "0.1.2",
-  "description": "Persistent root SSH sessions for the terminal_* tools, held by the DSH Host process; credentials come from a host file and never reach the model",
+  "description": "Persistent root SSH sessions for the terminal_* tools, held by the DSH Host process; hosts may connect through an optional SOCKS5 proxy, and credentials come from a host file and never reach the model",
   "type": "module",
   "main": "index.js",
   "exports": {
@@ -33,7 +33,8 @@
     "dsh": ">=0.2.2-rc.5"
   },
   "dependencies": {
-    "@electerm/ssh2": "^1.25.1"
+    "@electerm/ssh2": "^1.25.1",
+    "socks": "^2.8.11"
   },
   "dsh": {
     "bundle": {

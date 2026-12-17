@@ -1,6 +1,6 @@
 # dsh-ssh-session
 
-一个 DSH bundle：让智能体在**已配置的主机**上打开持久的 root SSH 会话。会话由 DSH 的 Host 进程直接持有，不启动本地终端，所以在受限的沙箱模式下也能使用。连接信息和密码只保存在本地主机文件中，**不经过大模型**。
+一个 DSH bundle：让智能体在**已配置的主机**上打开持久的 root SSH 会话。会话由 DSH 的 Host 进程直接持有，不启动本地终端，所以在受限的沙箱模式下也能使用；主机可以经过 SOCKS5 代理连接。连接信息和密码只保存在本地主机文件中，**不经过大模型**。
 
 ## 工作方式
 
@@ -9,7 +9,7 @@ terminal_open(type: "ssh/nas")
         │
         ▼
 dsh-ssh-session（Host 插件）        为每个主机别名注册一个 ssh/<别名> 终端 backend
-        │  SSH 连接（@electerm/ssh2）→ su - root → 应答一次密码（未配置 root 密码时直接使用登录 shell）
+        │  SSH 连接（@electerm/ssh2；可经 SOCKS5 代理）→ su - root → 应答一次密码（未配置 root 密码时直接使用登录 shell）
         ▼
 远端 root shell                      Host 进程通过一个 SSH 通道直接读写
 ```
@@ -31,7 +31,7 @@ dsh-ssh-session（Host 插件）        为每个主机别名注册一个 ssh/<�
 
 ### 从 npm 安装（推荐）
 
-包名是 `dsh-ssh-session`。运行依赖 `@electerm/ssh2` 及其依赖由 pnpm 在安装时自动下载，插件包本身不包含 `node_modules`：
+包名是 `dsh-ssh-session`。运行依赖 `@electerm/ssh2`、`socks` 及其依赖由 pnpm 在安装时自动下载，插件包本身不包含 `node_modules`：
 
 ```sh
 dsh plugin --profile web add dsh-ssh-session
@@ -39,7 +39,7 @@ dsh plugin --profile web add dsh-ssh-session
 
 把 `web` 换成你实际使用的 profile 名。DSH Desktop 的 profile 由应用管理，直接在 **插件 → 添加插件** 里输入 `dsh-ssh-session` 安装。
 
-**安装不需要批准任何构建脚本。** 运行依赖是 `@electerm/ssh2`：`ssh2` 的纯 JavaScript 分支，去掉了上游可选的 `cpu-features` 原生加速模块和 `install` 脚本。pnpm 因此不需要执行任何依赖的构建脚本——不会出现 **Allow these scripts and retry** 提示，也不会调用 node-gyp 去下载 Node 头文件、寻找 Visual Studio 再失败退出；本机不需要 C++ 编译器或 Python，安装只是下载并解压纯 JS 包。
+**安装不需要批准任何构建脚本。** 运行依赖是 `@electerm/ssh2`（`ssh2` 的纯 JavaScript 分支，去掉了上游可选的 `cpu-features` 原生加速模块和 `install` 脚本）和 `socks`（纯 JavaScript 的 SOCKS5 客户端）。两者及其依赖全部是纯 JS 包，没有 `install`/`postinstall` 脚本，pnpm 因此不需要执行任何依赖的构建脚本——不会出现 **Allow these scripts and retry** 提示，也不会调用 node-gyp 去下载 Node 头文件、寻找 Visual Studio 再失败退出；本机不需要 C++ 编译器或 Python，安装只是下载并解压纯 JS 包。
 
 > 刚发布 24 小时内的版本可能不会被动选中（pnpm 的 `minimumReleaseAge`）。要立刻验证新版本，写明确版本号：`dsh plugin --profile web add dsh-ssh-session@0.1.2`。
 
@@ -57,7 +57,7 @@ dsh plugin --profile web add dsh-ssh-session
 
 ### 关于依赖
 
-- 从 npm 安装时，`package.json` 的 `dependencies` 由 pnpm 安装，插件包只包含源码和资源（`npm pack` 约 62 kB）。`@electerm/ssh2` 及其依赖全部是纯 JavaScript 包，没有任何 `install`/`postinstall` 脚本。
+- 从 npm 安装时，`package.json` 的 `dependencies` 由 pnpm 安装，插件包只包含源码和资源（`npm pack` 约 62 kB）。`@electerm/ssh2`、`socks` 及其依赖全部是纯 JavaScript 包，没有任何 `install`/`postinstall` 脚本。
 - 以本地目录或 zip 方式添加的 bundle 是按链接安装的，DSH 不会为它安装依赖，所以这种安装包里直接带有 `node_modules`。
 
 ### 打包
@@ -125,6 +125,7 @@ npm run pack
 | `username`、`password` | 是 | 登录账号 |
 | `rootUsername`、`rootPassword` | 否 | `su` 的目标账号和密码，账号默认为 `root`。两者都有值时才执行 `su` |
 | `suPromptPattern` | 否 | 识别 `su` 密码提示的正则，默认匹配行尾的 `password:` 或 `密码：` |
+| `proxy` | 否 | 通过 SOCKS5 代理连接。对象字段见下方说明 |
 
 `rootUsername` 和 `rootPassword` 都有值时，会话登录后执行 `su` 并应答一次密码。只要有一个为空，就不执行 `su`，直接打开登录账号的 shell。以 root 直接登录的主机因此不需要再填 root 密码：
 
@@ -142,13 +143,46 @@ npm run pack
 
 插件不检查登录账号是否为 root，省略 `rootPassword` 的会话以登录账号的身份运行，见“已知限制”。
 
+需要经过 SOCKS5 代理才能到达的主机，在条目里加一个 `proxy` 对象：
+
+```json
+{
+  "hosts": {
+    "internal": {
+      "host": "git.internal",
+      "port": 22,
+      "username": "ubuntu",
+      "password": "登录密码",
+      "rootUsername": "root",
+      "rootPassword": "root 密码",
+      "proxy": {
+        "type": "socks5",
+        "host": "127.0.0.1",
+        "port": 7890,
+        "username": "代理账号",
+        "password": "代理密码"
+      }
+    }
+  }
+}
+```
+
+| `proxy` 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `type` | 否 | 目前只支持 `socks5`，省略时按 `socks5` 处理 |
+| `host` | 是 | 代理地址，按 DSH Host 进程所在的环境填写 |
+| `port` | 否 | 默认 1080 |
+| `username`、`password` | 否 | 代理的账号和密码，两者都省略时不认证。只填 `password` 会被拒绝 |
+
+代理只用于 SSH 传输层：先和代理完成 SOCKS5 CONNECT，再把隧道 socket 交给 SSH 客户端。SSH 握手、主机指纹校验和 `su` 都不变。主机名交给代理解析（相当于 socks5h），所以本机的 `/etc/hosts` 和本地 DNS 对这类目标不生效；配置成 IP 时没有这个区别。
+
 校验失败的条目会被跳过并写入日志。日志和工具错误里只出现别名和字段名，不出现字段值和文件路径。
 
 ### 在界面中编辑主机
 
 在 DSH 的左侧栏里点击 **SSH 主机**（在 **插件** 和 **自动化任务** 下面），中间一栏就是主机编辑器。它和 **插件** 页一样占据中间一栏；侧边栏没有这个入口时（例如没有 Web 界面），编辑器也不会出现。
 
-- 每台主机一张卡片。平时只显示别名和一行摘要（`账号@主机:端口`、su 状态），点卡片右侧的 **修改** 才展开表单，改完点 **收起** 回到摘要；有字段需要修正时卡片保持展开，问题不会藏在摘要后面。展开后表单分成两列：主机和端口，登录账号和登录密码，然后是“登录后用 su 切换到 root”（勾选后出现 root 账号，默认 `root`，和 root 密码），最后是 `su` 提示符正则。带 `*` 的是必填项。密码默认隐藏，输入框右侧的按钮可以显示。窗口较窄时两列变为一列。
+- 每台主机一张卡片。平时只显示别名和一行摘要（`账号@主机:端口`、是否经代理、su 状态），点卡片右侧的 **修改** 才展开表单，改完点 **收起** 回到摘要；有字段需要修正时卡片保持展开，问题不会藏在摘要后面。展开后表单分成两列：主机和端口，登录账号和登录密码，然后是“通过 SOCKS5 代理连接”（勾选后出现代理地址、端口、代理账号和代理密码），接着是“登录后用 su 切换到 root”（勾选后出现 root 账号，默认 `root`，和 root 密码），最后是 `su` 提示符正则。带 `*` 的是必填项。密码默认隐藏，输入框右侧的按钮可以显示。窗口较窄时两列变为一列。
 - 顶部的 **模板** 会弹出系统的保存对话框，把随插件提供的 `ssh-hosts.example.json` 保存到选定的位置，可以照着填写或发给别人。**导入** 读取一个与主机文件结构相同的 JSON（顶层是含有 `hosts` 对象的对象）：新别名追加到列表，表单里已有的同名主机会被导入的条目替换；导入只改动表单，点 **保存** 才写入文件。文件太大、不是有效的 JSON、没有 `hosts` 对象或某个条目不是对象时，页面会说明原因，且不导入。**导出** 把表单里当前的主机（包括尚未保存的修改）按同样的结构保存到选定的位置，可以当作备份。有主机没有别名或用了相同的别名时，页面会说明原因且不导出，以免文件里少一台主机。
 - **添加主机** 新增一张空卡片并展开。要添加设置相同的另一台主机，用卡片右上角的 **复制**：新卡片紧跟在原主机下面并展开，账号、密码等设置一并带过去，只需要改主机地址。新主机的别名由原别名和时间戳组成，例如 `nas-20261210-113322`，因此不会重名；想换名字直接改即可。
 - 卡片右上角的 **删除** 按钮从列表里移除这台主机。
@@ -184,7 +218,7 @@ DSH 没有“插件卸载时执行”的钩子：`remove_bundle` 先停用并卸
 | `hostKeyPolicy` | `tofu` | 首次连接记录主机指纹；`strict` 拒绝未知主机。指纹变化总是拒绝 |
 | `knownHostsFile` | `$DSH_HOME/dsh-ssh-session/known-hosts.json` | 信任库，相对路径的规则同上 |
 | `cols`、`rows` | `160`、`40` | 远端终端的大小 |
-| `connectTimeoutMs`、`suPromptTimeoutMs` | `20000`、`30000` | 连接超时、等待 `su` 密码提示的时限 |
+| `connectTimeoutMs`、`suPromptTimeoutMs` | `20000`、`30000` | 连接超时（配置了代理时包含代理拨号和 SSH 握手）、等待 `su` 密码提示的时限 |
 | `promptTailGraceMs`、`idleSilenceMs`、`markerIdleMs`、`timeoutMs` | `150`、`2000`、`10000`、`30000` | 一次发送的返回时机 |
 | `maxReadBytes` | `262144` | 单次返回给模型的文本上限 |
 | `scrollbackLines`、`scrollbackMaxBytes` | `2000`、`1048576` | 保留的远端输出行数和字节数 |
@@ -194,7 +228,7 @@ DSH 没有“插件卸载时执行”的钩子：`remove_bundle` 先停用并卸
 
 系统提示里有一段说明，列出当前可用的类型，例如 `ssh/router`、`ssh/nas`，并说明：连接信息和密码来自配置、不要询问或输入密码；会话中的命令以 root 执行、不再逐条审批；`cwd` 参数对 SSH 会话无效。
 
-打开会话后，返回给模型的是远端的初始输出和提示符。主机地址、端口、账号和密码不会出现在工具参数、工具结果或系统提示里。
+打开会话后，返回给模型的是远端的初始输出和提示符。主机地址、端口、账号、密码以及代理地址和代理密码都不会出现在工具参数、工具结果或系统提示里。
 
 ## 安全说明
 
@@ -203,6 +237,8 @@ DSH 没有“插件卸载时执行”的钩子：`remove_bundle` 先停用并卸
 - 条目没有配置 `rootPassword` 时不执行 `su`，插件不会向远端 shell 写入任何密码。
 - 会话里的每条命令都以 root 身份在远端执行。需要逐个确认时设置 `approval: always`。
 - SSH 连接由 DSH 的 Host 进程发起，不经过会话的本地沙箱。会话的沙箱模式只约束本地命令，对远端没有作用。
+- 配置了 `proxy` 时，代理能看到目标主机名、连接时间和流量大小，但 SSH 载荷仍然加密；主机指纹校验照常进行，首次连接仍按 TOFU 记录，所以请使用可信的代理。
+- 代理账号和密码与登录密码一样保存在主机文件里，Host 进程和 **SSH 主机** 面板会读取它。代理失败的错误只给出固定说明，不回显代理地址、账号或密码。
 - 智能体发送的文本和返回的输出都记录在会话日志里。远端 shell 打印的内容（包括显示主机名的提示符）对智能体可见。
 - 主机文件是明文的。它放在 DSH 的数据目录里（不在工作区里，模型的文件工具默认读不到那里），权限是只有属主可读写。请不要把它复制进版本库；也不要把它放到工作区里，否则模型的文件工具或一次提交就可能带走它。
 - **SSH 主机** 面板把密码送到浏览器里显示。读取和写入主机文件的路由只接受带 DSH 登录凭据的请求，本机的其他程序和模型使用的工具都没有这种凭据。DSH 的启动链接（带 `token` 的地址）可以换取同样的凭据，所以不要让模型看到它。
@@ -213,6 +249,8 @@ DSH 没有“插件卸载时执行”的钩子：`remove_bundle` 先停用并卸
 - 不要同时启用另一个挂载了 `@deepseek-ai/dsh-tool-terminal` 的组合（例如可选的终端 bundle），否则六个 `terminal_*` 工具会重名。
 - `terminal_signal` 的 `SIGINT`、`SIGTSTP` 以按键形式发往远端终端；其余信号通过关闭 SSH 通道让远端会话挂断。结果里的进程组编号固定为 `0`，因为远端前台进程组无法从本地获知。
 - 远端 root shell 不是 bash 或 zsh 时没有提示符标记，每次发送要等到输出静默才返回。
+- 代理只支持 SOCKS5 CONNECT（不支持 UDP ASSOCIATE、GSSAPI 认证或 HTTP 代理）。主机名由代理解析，本机 DNS 和 `/etc/hosts` 对代理目标不生效。
+- 旧版本插件会忽略 `proxy` 字段：降级后这些主机会尝试直连。如果代理是唯一可达路径，连接会失败；如果直连也可达，则等于绕过了代理，升级/降级时请留意。
 - 不配置 `rootPassword` 的主机不执行 `su`，插件也不检查登录账号是否为 root。登录账号不是 root 时，会话以该账号的身份运行，而模型收到的说明仍然把 SSH 会话当作 root 会话。
 - 会话不跨 DSH 重启保留。
 
@@ -224,9 +262,9 @@ node --test test/*.test.mjs
 
 测试需要 Node.js 24 或更高版本。参数要写成文件模式，不要写成目录 `test/`：Node 24 把它当作匹配到目录本身的通配模式，随后把目录当作文件执行并报 `Cannot find module`。
 
-测试用 @electerm/ssh2 自带的服务端实现了一个本地模拟主机，覆盖登录、`su` 密码应答、密码错误不重试、主机指纹变化拒绝、提示符标记，以及会话的发送、读取、中断和关闭等行为。主机编辑器读写文件、检查主机和表单状态的部分另有不需要模拟主机的单元测试。
+测试用 @electerm/ssh2 自带的服务端实现了一个本地模拟主机，覆盖登录、`su` 密码应答、密码错误不重试、主机指纹变化拒绝、提示符标记，以及会话的发送、读取、中断和关闭等行为；另有一个本地 SOCKS5 代理，覆盖无认证和有认证的隧道、代理拒绝、超时和取消。主机编辑器读写文件、检查主机和表单状态的部分另有不需要模拟主机的单元测试。
 
-模拟主机需要在某个 `node_modules` 目录里有 `@electerm/ssh2`（旧 checkout 里的 `ssh2` 也可以）；测试会依次在插件目录、当前 profile 和 DSH 源码仓库中查找，也可以用 `DSH_SSH_TEST_MODULES` 指定。
+模拟主机需要在某个 `node_modules` 目录里有 `@electerm/ssh2`（旧 checkout 里的 `ssh2` 也可以）；代理测试还需要同一个目录里的 `socks`。测试会依次在插件目录、当前 profile 和 DSH 源码仓库中查找，也可以用 `DSH_SSH_TEST_MODULES` 指定。
 
 ## 收录声明
 

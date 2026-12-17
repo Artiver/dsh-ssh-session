@@ -255,6 +255,7 @@ test('the form keeps an entry as text, and su is on only when the file has both 
   assert.deepEqual(draftOf(ENTRY), {
     original: ENTRY, host: '10.0.0.5', port: '2222', username: 'ubuntu', password: 'login-secret',
     rootUsername: '', rootPassword: 'root-secret', su: true, suPromptPattern: '',
+    proxyEnabled: false, proxyHost: '', proxyPort: '', proxyUsername: '', proxyPassword: '',
   })
   // Without a root password the session keeps the login account, exactly as the Host decides it.
   assert.equal(draftOf(VALID).su, false)
@@ -291,6 +292,45 @@ test('the entry written back keeps what the form does not edit in place, and lea
   assert.equal(Object.hasOwn(kept, '__proto__'), true)
   assert.equal(Object.getPrototypeOf(kept), Object.prototype)
   assert.deepEqual(JSON.parse(JSON.stringify(payloadOf([tricky]).entries))[0].entry.__proto__, { a: 1 })
+})
+
+test('the form carries a SOCKS5 proxy and leaves the connection direct when it is turned off', () => {
+  const t = (key) => key
+  const proxied = { ...ENTRY, proxy: { type: 'socks5', host: '127.0.0.1', port: 7890, username: 'proxy-user', password: 'proxy-secret' } }
+  const loaded = draft(proxied)
+  assert.equal(loaded.proxyEnabled, true)
+  assert.equal(loaded.proxyHost, '127.0.0.1')
+  assert.equal(loaded.proxyPort, '7890')
+  assert.equal(loaded.proxyUsername, 'proxy-user')
+  assert.equal(loaded.proxyPassword, 'proxy-secret')
+  assert.deepEqual(entryOf(loaded), proxied)
+  // Turning the proxy off drops the whole setting, including a proxy the form could not show.
+  assert.deepEqual(entryOf({ ...loaded, proxyEnabled: false }), ENTRY)
+  // A proxy whose address is still blank is written, so the Host reports it instead of a direct connection.
+  assert.deepEqual(entryOf({ ...loaded, proxyHost: '' }).proxy, {
+    type: 'socks5', host: '', port: 7890, username: 'proxy-user', password: 'proxy-secret',
+  })
+  // A password without an account is still written, for the Host to refuse.
+  assert.deepEqual(entryOf({ ...loaded, proxyUsername: '' }).proxy, {
+    type: 'socks5', host: '127.0.0.1', port: 7890, password: 'proxy-secret',
+  })
+  // A key of the proxy the form does not show stays with the proxy.
+  const custom = { ...proxied, proxy: { ...proxied.proxy, note: 'kept' } }
+  assert.deepEqual(entryOf(draft(custom)).proxy, custom.proxy)
+  // A blank port means the Host's default; a port that is not a whole number is sent as typed.
+  assert.equal(entryOf({ ...loaded, proxyPort: '' }).proxy.port, undefined)
+  assert.equal(entryOf({ ...loaded, proxyPort: '1080.5' }).proxy.port, '1080.5')
+  // A proxy written by hand as something other than an object still opens the form, with empty fields.
+  const malformed = draft({ ...VALID, proxy: 'socks5://127.0.0.1:1080' })
+  assert.equal(malformed.proxyEnabled, true)
+  assert.equal(malformed.proxyHost, '')
+  // The summary names the hop but never the proxy or its account.
+  assert.equal(summaryOfDraft(loaded, t), 'ubuntu@10.0.0.5:2222 · summaryProxy · summarySu')
+  assert.equal(summaryOfDraft({ ...draft(VALID), proxyEnabled: true }, t), 'root@10.0.0.5 · summaryProxy')
+  // Turning the proxy off also drops the problems of fields that are no longer drawn.
+  const shown = showing([{ alias: 'nas', entry: { ...VALID, proxy: { host: '' } } }])
+  const wrong = { ...shown, problems: [{ key: 'host-0', field: 'proxyHost', rule: 'required' }, { key: 'host-0', field: 'host', rule: 'required' }] }
+  assert.deepEqual(reduce(wrong, { type: 'edit', key: 'host-0', field: 'proxyEnabled', value: false }).problems, [{ key: 'host-0', field: 'host', rule: 'required' }])
 })
 
 test('the form knows whether it still shows the file', () => {
