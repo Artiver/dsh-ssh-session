@@ -541,7 +541,7 @@ test('a host is a card that shows its form only while it is edited', () => {
   assert.equal(expandedOf(imported, imported.drafts[0], []), true)
   // A card with a problem stays open, so the field to correct is shown; the way to close it is left out.
   const refused = reduce(loaded, { type: 'refused', answer: { ok: false, code: 'invalid', problems: [{ index: 1, field: 'host', rule: 'required' }] } })
-  assert.equal(expandedOf(refused, refused.drafts[1], []), true)
+  assert.equal(expandedOf(refused, refused.drafts[1], refused.problems.filter((problem) => problem.key === 'host-1')), true)
   // A problem only the form sees keeps its card open too.
   const asking = { ...draft(VALID), su: true }
   assert.equal(expandedOf(loaded, asking, localProblemsOf([asking])), true)

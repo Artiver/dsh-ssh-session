@@ -23,7 +23,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const { useCallback, useEffect, useRef, useState } = React
+    const { useEffect, useReducer, useRef, useState } = React
 
     /** Locale namespace of the editor's dictionary. */
     const NS = 'sshSession'
@@ -313,6 +313,20 @@ window.__ModuleLoader__.load({
       'problem.object': 'The entry must be an object.',
     }
 
+    /**
+     * The button shape and its states, shared by the editor's buttons and the
+     * data dialog's. The dialog sits on the plugin manager's page, which does
+     * not render the editor's stylesheet, so both strings include this block.
+     */
+    const BUTTON_CSS = `
+.dsh-ssh-button,.dsh-ssh-dataTrigger,.dsh-ssh-dataButton{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;height:28px;padding:0 10px;border:0.5px solid var(--dsw-alias-border-l3,var(--dsw-alias-border-l2));border-radius:var(--dsw-radius-md,6px);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:20px;cursor:pointer;white-space:nowrap}
+.dsh-ssh-button:disabled,.dsh-ssh-dataButton:disabled{opacity:.6;cursor:default}
+.dsh-ssh-button:focus-visible,.dsh-ssh-dataTrigger:focus-visible,.dsh-ssh-dataButton:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+@media (hover: hover){
+.dsh-ssh-button:hover:not(:disabled),.dsh-ssh-dataTrigger:hover,.dsh-ssh-dataButton:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-solid,var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2)))}
+}
+`.trim()
+
     /** Class names carry a prefix, so they cannot meet those of the page; colors come from the theme's tokens. */
     const CSS = `
 .dsh-ssh-page{display:flex;flex-direction:column;width:100%;height:100%;min-width:0;min-height:0;overflow:hidden;background:var(--dsw-alias-bg-base);font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary)}
@@ -368,13 +382,10 @@ window.__ModuleLoader__.load({
 .dsh-ssh-check input{flex:none;width:16px;height:16px;margin:0;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}
 .dsh-ssh-check input:disabled{cursor:default}
 @container (max-width:479px){.dsh-ssh-grid{grid-template-columns:minmax(0,1fr)}.dsh-ssh-hostHead,.dsh-ssh-cardHead{flex-wrap:wrap}.dsh-ssh-hostActions,.dsh-ssh-cardHead .dsh-ssh-hostActions{margin-top:0;margin-left:auto}}
-.dsh-ssh-button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;height:28px;padding:0 10px;border:0.5px solid var(--dsw-alias-border-l3,var(--dsw-alias-border-l2));border-radius:var(--dsw-radius-md,6px);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:20px;cursor:pointer;white-space:nowrap}
-.dsh-ssh-button:disabled{opacity:.6;cursor:default}
-.dsh-ssh-button:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+${BUTTON_CSS}
 .dsh-ssh-button[data-variant='primary']{border-color:transparent;background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary));color:var(--dsw-alias-label-primary-foreground,#fff)}
 .dsh-ssh-button[data-variant='danger']{border-color:transparent;color:var(--dsw-alias-state-error-primary)}
 @media (hover: hover){
-.dsh-ssh-button:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-solid,var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2)))}
 .dsh-ssh-button[data-variant='primary']:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover,var(--dsw-alias-brand-primary))}
 .dsh-ssh-button[data-variant='danger']:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-danger,var(--dsw-alias-bg-layer-2))}
 }
@@ -431,6 +442,14 @@ window.__ModuleLoader__.load({
 
     /** A new host asks for su, so a root password is entered unless su is turned off. */
     const blankDraft = () => ({ ...draftOf({}), su: true })
+
+    /**
+     * The form's key for a host that has no place in the file yet.
+     * @param state - the editor's state.
+     * @param offset - how many hosts were added before this one in the same action.
+     * @returns a key no other host of the form has.
+     */
+    const freshKey = (state, offset = 0) => `new-${state.fresh + offset}`
 
     /**
      * Read a file the person chose as the hosts to import into the form. The
@@ -575,12 +594,27 @@ window.__ModuleLoader__.load({
      * rather than hidden behind a collapsed card.
      * @param state - the editor's state.
      * @param draft - the host whose card is asked about.
-     * @param localProblems - the problems only the form sees, such as a missing root password.
+     * @param cardProblems - the problems of this host, from the Host and from the form itself.
      * @returns whether the card is expanded.
      */
-    const expandedOf = (state, draft, localProblems = []) => state.editing?.[draft.key] === true
-      || state.problems.some((problem) => problem.key === draft.key)
-      || localProblems.some((problem) => problem.key === draft.key)
+    const expandedOf = (state, draft, cardProblems = []) => state.editing?.[draft.key] === true || cardProblems.length > 0
+
+    /**
+     * Key the problems by the host they belong to, so a card looks its own up
+     * once instead of every field scanning the whole list.
+     * @param problems - the problems the Host reported.
+     * @param localProblems - the problems only the form sees, such as a missing root password.
+     * @returns the problems of each host, by the form's key.
+     */
+    function problemsByKey(problems, localProblems = []) {
+      const byKey = new Map()
+      for (const problem of [...problems, ...localProblems]) {
+        const list = byKey.get(problem.key)
+        if (list === undefined) byKey.set(problem.key, [problem])
+        else list.push(problem)
+      }
+      return byKey
+    }
 
     /**
      * The line under a collapsed card's alias: the login address, whether it goes
@@ -626,72 +660,60 @@ window.__ModuleLoader__.load({
       return name
     }
 
+    /** The template failure is reported both as a Host code and as a notice code. */
+    const TEMPLATE_FAILED = {
+      key: 'templateFailed',
+      params: (message) => ({ detail: message.detail ?? '' }),
+      notice: { level: 'alert', clearOn: 'action' },
+    }
+
+    /**
+     * Every message the panel can show, by the code the Host and the form use.
+     * `key` is the dictionary key, or a function of the message when the
+     * sentence depends on it; `params` fills the placeholders. `notice` says
+     * how a notice behaves: where it is announced, whether it withdraws by
+     * itself, and what clears it. A code without `notice` is only a failure
+     * line, never a notice.
+     */
+    const MESSAGES = {
+      saved: { key: 'saved', params: () => ({}), notice: { level: 'status', auto: true, clearOn: 'edit' } },
+      copied: { key: 'copied', params: (message) => ({ name: message.name ?? '' }), notice: { level: 'status', auto: true, clearOn: 'edit' } },
+      changed: { key: 'changed', params: () => ({}), notice: { level: 'alert', clearOn: 'action' } },
+      invalid: { key: 'invalid', params: (message) => ({ n: message.count }), notice: { level: 'alert', auto: true, clearOn: 'edit' } },
+      removed: { key: (message) => (message.name === '' ? 'removedUntitled' : 'removed'), params: (message) => ({ name: message.name }), notice: { level: 'status', clearOn: 'action' } },
+      confirmReload: { key: 'confirmReload', params: () => ({}), notice: { level: 'alert', clearOn: 'edit' } },
+      writeFailed: { key: 'writeFailed', params: (message) => ({ detail: message.detail ?? '' }), notice: { level: 'alert', clearOn: 'action' } },
+      network: { key: 'network', params: () => ({}), notice: { level: 'alert', clearOn: 'action' } },
+      http: { key: 'http', params: (message) => ({ status: message.status ?? '' }), notice: { level: 'alert', clearOn: 'action' } },
+      saveNotJson: { key: 'saveNotJson', params: () => ({}), notice: { level: 'alert', clearOn: 'edit' } },
+      saveNoHosts: { key: 'saveNoHosts', params: () => ({}), notice: { level: 'alert', clearOn: 'edit' } },
+      unreadable: { key: 'unreadable', params: () => ({}), notice: { level: 'alert', clearOn: 'action' } },
+      'read-failed': { key: 'loadFailed', params: (message) => ({ code: message.detail ?? 'read error' }) },
+      templateSaved: { key: 'templateSaved', params: (message) => ({ name: message.name ?? '' }), notice: { level: 'status', auto: true, clearOn: 'action' } },
+      templateFailed: TEMPLATE_FAILED,
+      'template-failed': TEMPLATE_FAILED,
+      templateSaveFailed: { key: 'templateSaveFailed', params: (message) => ({ detail: message.detail ?? '' }), notice: { level: 'alert', clearOn: 'action' } },
+      imported: { key: 'imported', params: (message) => ({ n: message.count ?? 0 }), notice: { level: 'status', auto: true, clearOn: 'action' } },
+      importedReplaced: { key: 'importedReplaced', params: (message) => ({ n: message.count ?? 0, m: message.replaced ?? 0 }), notice: { level: 'status', auto: true, clearOn: 'action' } },
+      importNotObject: { key: 'importNotObject', params: (message) => ({ name: message.name ?? '' }), notice: { level: 'alert', auto: true, clearOn: 'action' } },
+      exported: { key: 'exported', params: (message) => ({ n: message.count ?? 0, name: message.name ?? '' }), notice: { level: 'status', auto: true, clearOn: 'action' } },
+      exportInvalid: { key: 'exportInvalid', params: () => ({}), notice: { level: 'alert', clearOn: 'edit' } },
+      exportSaveFailed: { key: 'exportSaveFailed', params: (message) => ({ detail: message.detail ?? '' }), notice: { level: 'alert', clearOn: 'action' } },
+      importNotJson: { key: 'importNotJson', params: () => ({}), notice: { level: 'alert', auto: true, clearOn: 'action' } },
+      importNoHosts: { key: 'importNoHosts', params: () => ({}), notice: { level: 'alert', auto: true, clearOn: 'action' } },
+      importEmpty: { key: 'importEmpty', params: () => ({}), notice: { level: 'alert', auto: true, clearOn: 'action' } },
+      importTooLarge: { key: 'importTooLarge', params: () => ({}), notice: { level: 'alert', auto: true, clearOn: 'action' } },
+      importUnreadable: { key: 'importUnreadable', params: () => ({}), notice: { level: 'alert', auto: true, clearOn: 'action' } },
+    }
+
     /**
      * The sentence of a message: the key of its text and what fills its placeholders.
      * @param message - a notice of the form, or a failure to read the file.
      * @returns the key and its parameters.
      */
     function messageOf(message) {
-      switch (message.code) {
-        case 'saved': return { key: 'saved', params: {} }
-        case 'copied': return { key: 'copied', params: { name: message.name ?? '' } }
-        case 'changed': return { key: 'changed', params: {} }
-        case 'invalid': return { key: 'invalid', params: { n: message.count } }
-        case 'removed': return { key: message.name === '' ? 'removedUntitled' : 'removed', params: { name: message.name } }
-        case 'confirmReload': return { key: 'confirmReload', params: {} }
-        case 'writeFailed': return { key: 'writeFailed', params: { detail: message.detail ?? '' } }
-        case 'network': return { key: 'network', params: {} }
-        case 'saveNotJson': return { key: 'saveNotJson', params: {} }
-        case 'saveNoHosts': return { key: 'saveNoHosts', params: {} }
-        case 'unreadable': return { key: 'unreadable', params: {} }
-        case 'read-failed': return { key: 'loadFailed', params: { code: message.detail ?? 'read error' } }
-        case 'templateSaved': return { key: 'templateSaved', params: { name: message.name ?? '' } }
-        case 'templateFailed':
-        case 'template-failed': return { key: 'templateFailed', params: { detail: message.detail ?? '' } }
-        case 'templateSaveFailed': return { key: 'templateSaveFailed', params: { detail: message.detail ?? '' } }
-        case 'imported': return { key: 'imported', params: { n: message.count ?? 0 } }
-        case 'importedReplaced': return { key: 'importedReplaced', params: { n: message.count ?? 0, m: message.replaced ?? 0 } }
-        case 'importNotObject': return { key: 'importNotObject', params: { name: message.name ?? '' } }
-        case 'exported': return { key: 'exported', params: { n: message.count ?? 0, name: message.name ?? '' } }
-        case 'exportInvalid': return { key: 'exportInvalid', params: {} }
-        case 'exportSaveFailed': return { key: 'exportSaveFailed', params: { detail: message.detail ?? '' } }
-        case 'importNotJson':
-        case 'importNoHosts':
-        case 'importEmpty':
-        case 'importTooLarge':
-        case 'importUnreadable': return { key: message.code, params: {} }
-        default: return { key: 'http', params: { status: message.status ?? '' } }
-      }
-    }
-
-    /** How a notice behaves: where it is announced, whether it withdraws by itself, and what clears it. */
-    const NOTICES = {
-      saved: { level: 'status', auto: true, clearOn: 'edit' },
-      copied: { level: 'status', auto: true, clearOn: 'edit' },
-      imported: { level: 'status', auto: true, clearOn: 'action' },
-      importedReplaced: { level: 'status', auto: true, clearOn: 'action' },
-      templateSaved: { level: 'status', auto: true, clearOn: 'action' },
-      exported: { level: 'status', auto: true, clearOn: 'action' },
-      invalid: { level: 'alert', auto: true, clearOn: 'edit' },
-      confirmReload: { level: 'alert', clearOn: 'edit' },
-      changed: { level: 'alert', clearOn: 'action' },
-      writeFailed: { level: 'alert', clearOn: 'action' },
-      network: { level: 'alert', clearOn: 'action' },
-      http: { level: 'alert', clearOn: 'action' },
-      saveNotJson: { level: 'alert', clearOn: 'edit' },
-      saveNoHosts: { level: 'alert', clearOn: 'edit' },
-      importNotJson: { level: 'alert', auto: true, clearOn: 'action' },
-      importNoHosts: { level: 'alert', auto: true, clearOn: 'action' },
-      importNotObject: { level: 'alert', auto: true, clearOn: 'action' },
-      importEmpty: { level: 'alert', auto: true, clearOn: 'action' },
-      importTooLarge: { level: 'alert', auto: true, clearOn: 'action' },
-      importUnreadable: { level: 'alert', auto: true, clearOn: 'action' },
-      exportInvalid: { level: 'alert', clearOn: 'edit' },
-      exportSaveFailed: { level: 'alert', clearOn: 'action' },
-      templateFailed: { level: 'alert', clearOn: 'action' },
-      templateSaveFailed: { level: 'alert', clearOn: 'action' },
-      removed: { level: 'status', clearOn: 'action' },
-      unreadable: { level: 'alert', clearOn: 'action' },
+      const definition = MESSAGES[message.code] ?? MESSAGES.http
+      return { key: typeof definition.key === 'function' ? definition.key(message) : definition.key, params: definition.params(message) }
     }
 
     /**
@@ -700,7 +722,7 @@ window.__ModuleLoader__.load({
      * @param extra - what the message needs, such as a count or a detail.
      * @returns the notice.
      */
-    const noticeOf = (code, extra = {}) => ({ code, ...NOTICES[code], ...extra })
+    const noticeOf = (code, extra = {}) => ({ code, ...(MESSAGES[code]?.notice ?? {}), ...extra })
 
     /** The state the editor starts from, and returns to while it reads the file. */
     const INITIAL = { status: 'loading', snapshot: null, drafts: [], baseline: '', problems: [], rawText: '', notice: null, busy: false, fresh: 0, shown: {}, editing: {}, removed: null, focus: null, serial: 0 }
@@ -822,7 +844,7 @@ window.__ModuleLoader__.load({
           }, idOf(state.removed.draft.key, 'alias'))
         }
         case 'add': {
-          const blank = { ...blankDraft(), key: `new-${state.fresh}`, alias: '' }
+          const blank = { ...blankDraft(), key: freshKey(state), alias: '' }
           // A new host has to be filled in, so its card is open.
           return focusOn({
             ...state,
@@ -836,7 +858,7 @@ window.__ModuleLoader__.load({
         case 'import': {
           // Only a form can take imported hosts; the raw editor shows a file the form cannot.
           if (state.status !== 'ready' || !Array.isArray(state.snapshot?.hosts) || action.entries.length === 0) return state
-          const imported = action.entries.map(({ alias, entry }, index) => ({ ...draftOf(entry), key: `new-${state.fresh + index}`, alias }))
+          const imported = action.entries.map(({ alias, entry }, index) => ({ ...draftOf(entry), key: freshKey(state, index), alias }))
           const drafts = [...state.drafts]
           // A host of the form with the same alias gives its place to the imported one; any other is added.
           const positions = new Map(drafts.map((draft, index) => [draft.alias.trim(), index]))
@@ -874,7 +896,7 @@ window.__ModuleLoader__.load({
           const index = state.drafts.findIndex((draft) => draft.key === action.key)
           if (index < 0) return state
           // The copy follows the host it was made from, with every setting of that host and a name of its own.
-          const key = `new-${state.fresh}`
+          const key = freshKey(state)
           const copy = { ...state.drafts[index], key, alias: copyName(state.drafts[index].alias, action.now, state.drafts.map((draft) => draft.alias)) }
           const drafts = [...state.drafts]
           drafts.splice(index + 1, 0, copy)
@@ -915,9 +937,10 @@ window.__ModuleLoader__.load({
      * What the panel shows for a state: which controls can be used, and every
      * sentence as a key with its parameters. Nothing here touches React.
      * @param state - the editor's state.
+     * @param localProblems - the problems only the form sees; computed from the drafts by default.
      * @returns the description to draw.
      */
-    function viewOf(state) {
+    function viewOf(state, localProblems = localProblemsOf(state.drafts)) {
       const { status, snapshot, drafts, notice, busy, removed } = state
       const ready = status === 'ready'
       const raw = ready && !Array.isArray(snapshot.hosts)
@@ -934,7 +957,7 @@ window.__ModuleLoader__.load({
         canAdd: ready && !raw && !busy,
         canCopy: ready && !raw && !busy,
         canReload: ready && !busy,
-        canSave: ready && !raw && dirty && !busy && localProblemsOf(drafts).length === 0,
+        canSave: ready && !raw && dirty && !busy && localProblems.length === 0,
         canSaveText: ready && raw && dirty && !busy && typeof snapshot.text === 'string',
         file: ready ? { path: String(snapshot.path ?? ''), missing: snapshot.exists !== true } : null,
         reason: raw ? { key: RAW_REASONS[snapshot.error?.code] ?? 'notJson', params: { name: snapshot.error?.alias ?? '' } } : null,
@@ -1070,9 +1093,8 @@ window.__ModuleLoader__.load({
      * the rules it needs; the colors still come from the page's theme tokens.
      */
     const DATA_CSS = `
-.dsh-ssh-dataTrigger{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;height:28px;padding:0 10px;border:0.5px solid var(--dsw-alias-border-l3,var(--dsw-alias-border-l2));border-radius:var(--dsw-radius-md,6px);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:20px;cursor:pointer;white-space:nowrap}
-.dsh-ssh-dataTrigger:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
-@media (hover:hover){.dsh-ssh-dataTrigger:hover{background:var(--dsw-alias-interactive-bg-hover-solid,var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2)))}}
+${BUTTON_CSS}
+.dsh-ssh-dataButton{padding:0 12px}
 .dsh-ssh-dataBackdrop{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--dsw-alias-bg-mask-1,rgba(15,17,21,.45))}
 .dsh-ssh-dataDialog{box-sizing:border-box;display:flex;flex-direction:column;gap:12px;width:min(440px,100%);max-height:calc(100vh - 48px);overflow:auto;padding:20px;border-radius:var(--dsw-radius-lg,10px);background:var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);box-shadow:var(--dsw-elevation-prominent,0 10px 40px rgba(0,0,0,.35));font-size:13px;line-height:20px}
 .dsh-ssh-dataTitle{margin:0;font-size:16px;line-height:24px;font-weight:500}
@@ -1081,11 +1103,8 @@ window.__ModuleLoader__.load({
 .dsh-ssh-dataWarn{color:var(--dsw-alias-state-error-primary)}
 .dsh-ssh-dataPath{margin:0;padding:8px 10px;border-radius:var(--dsw-radius-md,6px);background:var(--dsw-alias-bg-layer-1);font-family:var(--dsw-font-mono,ui-monospace,Consolas,monospace);font-size:12px;line-height:18px;overflow-wrap:anywhere}
 .dsh-ssh-dataFooter{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
-.dsh-ssh-dataButton{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;height:28px;padding:0 12px;border:0.5px solid var(--dsw-alias-border-l3,var(--dsw-alias-border-l2));border-radius:var(--dsw-radius-md,6px);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:20px;cursor:pointer;white-space:nowrap}
-.dsh-ssh-dataButton:disabled{opacity:.6;cursor:default}
-.dsh-ssh-dataButton:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
 .dsh-ssh-dataButton[data-variant='danger']{border-color:transparent;background:var(--dsw-alias-state-error-primary);color:#fff}
-@media (hover:hover){.dsh-ssh-dataButton:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-solid,var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2)))}.dsh-ssh-dataButton[data-variant='danger']:hover:not(:disabled){background:var(--dsw-alias-state-error-secondary,var(--dsw-alias-state-error-primary))}}
+@media (hover:hover){.dsh-ssh-dataButton[data-variant='danger']:hover:not(:disabled){background:var(--dsw-alias-state-error-secondary,var(--dsw-alias-state-error-primary))}}
 `.trim()
 
     /**
@@ -1240,12 +1259,223 @@ window.__ModuleLoader__.load({
       ]
     }
 
+    /**
+     * One text or secret field of a host.
+     * @param props - `draft`, `field`, `options`, `t`, `update`, `shown`, `busy`, `problem`.
+     * @returns the field.
+     */
+    function FieldInput({ draft, field, options = {}, t, update, shown, busy, problem }) {
+      const { secret = false, required = false, narrow = false, placeholder = '', inputMode } = options
+      const id = idOf(draft.key, field)
+      const problemId = problemIdOf(draft.key, field)
+      const revealed = shown[id] === true
+      const label = t(`field.${field}`)
+      const control = h('input', {
+        id,
+        className: 'dsh-ssh-input',
+        type: secret && !revealed ? 'password' : 'text',
+        value: draft[field],
+        placeholder,
+        inputMode,
+        autoComplete: secret ? 'new-password' : 'off',
+        spellCheck: false,
+        'data-invalid': problem ? 'true' : undefined,
+        'data-narrow': narrow ? 'true' : undefined,
+        'aria-invalid': problem ? 'true' : undefined,
+        'aria-required': required ? 'true' : undefined,
+        'aria-describedby': problem ? problemId : undefined,
+        disabled: busy,
+        onChange: (event) => update({ type: 'edit', key: draft.key, field, value: event.target.value }),
+      })
+      return h(Field, { id, label, required, problemId, problem: problem ? textOfProblem(t, problem) : null },
+        // The way to see a secret sits inside its field, so that the field lines up with the others.
+        secret ? h('div', { className: 'dsh-ssh-secret' }, control, h('button', {
+          type: 'button',
+          className: 'dsh-ssh-reveal',
+          'aria-pressed': revealed,
+          'aria-label': revealed ? t('hideField', { field: label }) : t('showField', { field: label }),
+          disabled: busy,
+          onClick: () => update({ type: 'show', id }),
+        }, revealed ? t('hide') : t('show'))) : control)
+    }
+
+    /**
+     * One host of the list: a card that shows its form only while it is edited.
+     * @param props - `draft`, `cardProblems`, `expanded`, `view`, `t`, `update`, `shown`, `busy`.
+     * @returns the card.
+     */
+    function HostCard({ draft, cardProblems, expanded, view, t, update, shown, busy }) {
+      const aliasId = idOf(draft.key, 'alias')
+      const name = draft.alias.trim()
+      const problemIn = (field) => cardProblems.find((problem) => problem.field === field) ?? null
+      // A card with a problem stays open, so the field to correct is never hidden; the way to close it is left out.
+      const hasProblems = cardProblems.length > 0
+      const entryProblem = problemIn('entry')
+      const proxyProblem = problemIn('proxy')
+      // A problem in a root field is shown beside the su box while su is off and the field is not drawn.
+      const hiddenRoot = draft.su ? [] : cardProblems.filter((problem) => problem.field === 'rootPassword' || problem.field === 'rootUsername')
+      const input = (field, options) => h(FieldInput, { draft, field, options, t, update, shown, busy, problem: problemIn(field) })
+      const copyButton = h(Button, {
+        disabled: !view.canCopy,
+        label: name !== '' ? t('copyHost', { name }) : t('copyHostUntitled'),
+        onClick: () => update({ type: 'copy', key: draft.key, now: Date.now() }),
+      }, t('copy'))
+      const removeButton = h(Button, {
+        variant: 'danger',
+        disabled: busy,
+        label: name !== '' ? t('remove', { name }) : t('removeUntitled'),
+        onClick: () => update({ type: 'remove', key: draft.key }),
+      }, t('removeShort'))
+      // A host that is not being edited is one line: its name, how the session reaches it, and what can be done with it.
+      if (!expanded) {
+        return h('li', { key: draft.key, className: 'dsh-ssh-host', 'data-expanded': 'false', role: 'group', 'aria-labelledby': aliasId },
+          h('div', { className: 'dsh-ssh-cardHead' },
+            h('div', { className: 'dsh-ssh-cardText' },
+              h('p', { className: 'dsh-ssh-cardAlias', id: aliasId }, name !== '' ? name : t('untitledHost')),
+              h('p', { className: 'dsh-ssh-cardSummary' }, summaryOfDraft(draft, t))),
+            h('div', { className: 'dsh-ssh-hostActions' },
+              h(Button, {
+                id: idOf(draft.key, 'edit'),
+                disabled: busy,
+                label: name !== '' ? t('editHost', { name }) : t('editHostUntitled'),
+                onClick: () => update({ type: 'expand', key: draft.key, open: true }),
+              }, t('edit')),
+              copyButton,
+              removeButton)))
+      }
+      return h('li', { key: draft.key, className: 'dsh-ssh-host', 'data-expanded': 'true' },
+        h('div', { className: 'dsh-ssh-hostBody', role: 'group', 'aria-labelledby': aliasId },
+          h('div', { className: 'dsh-ssh-hostHead' },
+            h('div', { className: 'dsh-ssh-alias' }, input('alias', { required: true, placeholder: t('aliasPlaceholder') })),
+            h('div', { className: 'dsh-ssh-hostActions' },
+              hasProblems ? null : h(Button, {
+                disabled: busy,
+                label: name !== '' ? t('collapseHost', { name }) : t('collapseHostUntitled'),
+                onClick: () => update({ type: 'expand', key: draft.key, open: false }),
+              }, t('collapse')),
+              copyButton,
+              removeButton)),
+          entryProblem ? h('p', { className: 'dsh-ssh-problem' }, textOfProblem(t, entryProblem)) : null,
+          // Where the host is: its address takes the room, its port is a short number.
+          h('div', { className: 'dsh-ssh-grid' },
+            input('host', { required: true }),
+            input('port', { narrow: true, placeholder: t('portPlaceholder'), inputMode: 'numeric' })),
+          // The account the session is opened with.
+          h('div', { className: 'dsh-ssh-grid' },
+            input('username', { required: true }),
+            input('password', { required: true, secret: true })),
+          // The hop between this Host and the SSH server. The proxy is optional and independent of su.
+          h('label', { className: 'dsh-ssh-check' },
+            h('input', {
+              id: idOf(draft.key, 'proxy'),
+              type: 'checkbox',
+              checked: draft.proxyEnabled,
+              'aria-describedby': proxyProblem ? problemIdOf(draft.key, 'proxy') : undefined,
+              'aria-invalid': proxyProblem ? 'true' : undefined,
+              disabled: busy,
+              onChange: () => update({ type: 'edit', key: draft.key, field: 'proxyEnabled', value: !draft.proxyEnabled }),
+            }),
+            t('proxy')),
+          proxyProblem ? h('p', { id: problemIdOf(draft.key, 'proxy'), className: 'dsh-ssh-problem' }, textOfProblem(t, proxyProblem)) : null,
+          draft.proxyEnabled ? [
+            h('div', { key: 'proxy-address', className: 'dsh-ssh-grid' },
+              input('proxyHost', { required: true, placeholder: t('proxyHostPlaceholder') }),
+              input('proxyPort', { narrow: true, placeholder: t('proxyPortPlaceholder'), inputMode: 'numeric' })),
+            h('div', { key: 'proxy-auth', className: 'dsh-ssh-grid' },
+              input('proxyUsername'),
+              input('proxyPassword', { secret: true })),
+            h('p', { key: 'proxy-note', className: 'dsh-ssh-note' }, t('proxyNote')),
+          ] : null,
+          h('label', { className: 'dsh-ssh-check' },
+            h('input', {
+              type: 'checkbox',
+              checked: draft.su,
+              'aria-describedby': hiddenRoot.length === 0 ? undefined : hiddenRoot.map((problem) => problemIdOf(draft.key, problem.field)).join(' '),
+              disabled: busy,
+              onChange: () => update({ type: 'edit', key: draft.key, field: 'su', value: !draft.su }),
+            }),
+            t('su')),
+          ...hiddenRoot.map((problem) => h('p', { key: problem.field, id: problemIdOf(draft.key, problem.field), className: 'dsh-ssh-problem' }, textOfProblem(t, problem))),
+          draft.su ? h('div', { className: 'dsh-ssh-grid' },
+            input('rootUsername', { placeholder: t('rootUsernamePlaceholder') }),
+            input('rootPassword', { required: true, secret: true })) : null,
+          // How the su prompt is told apart from ordinary output.
+          input('suPromptPattern', { placeholder: t('suPromptPatternPlaceholder') })))
+    }
+
+    /**
+     * The page's action row: template, import, export, add, reload, save and retry.
+     * @param props - `t`, `view`, `busy`, and the operation each button runs.
+     * @returns the action row.
+     */
+    function Toolbar({ t, view, busy, onTemplate, onImport, onExport, onAdd, onAskReload, onReload, onSave, onSaveText, onRetry }) {
+      return h('div', { className: 'dsh-ssh-actions' },
+        view.canTemplate ? h(Button, { id: 'dsh-ssh-template', disabled: busy, onClick: onTemplate }, t('template')) : null,
+        view.canImport ? h(Button, { id: 'dsh-ssh-import', disabled: busy, onClick: onImport }, t('import')) : null,
+        view.canExport ? h(Button, { id: 'dsh-ssh-export', disabled: busy, onClick: onExport }, t('export')) : null,
+        view.canAdd ? h(Button, { onClick: onAdd }, t('add')) : null,
+        view.canReload ? h(Button, { id: 'dsh-ssh-reload', onClick: () => (view.dirty ? onAskReload() : onReload()) }, t('reload')) : null,
+        view.status === 'ready' && !view.raw ? h(Button, { variant: 'primary', disabled: !view.canSave, onClick: onSave }, busy ? t('saving') : t('save')) : null,
+        view.status === 'ready' && view.raw ? h(Button, { variant: 'primary', disabled: !view.canSaveText, onClick: onSaveText }, busy ? t('saving') : t('saveText')) : null,
+        view.status === 'failed' ? h(Button, { id: 'dsh-ssh-retry', onClick: onRetry }, t('retry')) : null)
+    }
+
+    /**
+     * The two message regions: good news and the way back in the first, what
+     * needs attention in the second. An empty region takes no room.
+     * @param props - `t`, `view`, `say`, and the operation each control runs.
+     * @returns the two regions.
+     */
+    function NoticeBar({ t, view, say, onUndo, onResume, onDiscard }) {
+      const notice = view.notice
+      const goodNews = [
+        notice !== null && notice.level === 'status' ? { text: say(notice.message), tone: 'ok' } : null,
+        view.undoMessage ? { text: say(view.undoMessage), tone: 'note' } : null,
+        view.loading ? { text: say(view.loading), tone: 'note' } : null,
+      ].filter((part) => part !== null)
+      // A failure to read the file is the alert when no notice is; the two never share the region.
+      const alertMessage = notice !== null && notice.level === 'alert' ? say(notice.message) : view.failure ? say(view.failure) : ''
+      const confirm = notice?.confirm === true
+      return [
+        h('div', { key: 'status', className: 'dsh-ssh-notice', 'data-level': 'status', role: 'status' },
+          goodNews.length === 0 && !view.undo ? null : h('div', { className: 'dsh-ssh-noticeRow' },
+            ...goodNews.map((part, index) => h('span', { key: index, 'data-tone': part.tone }, part.text)),
+            view.undo ? h(Button, { id: 'dsh-ssh-undo', onClick: onUndo }, t('undo')) : null)),
+        h('div', { key: 'alert', className: 'dsh-ssh-notice', 'data-level': 'alert', role: 'alert' },
+          alertMessage === '' ? null : h('div', { className: 'dsh-ssh-noticeRow' },
+            alertMessage,
+            // The safe answer comes first, in the page and for the keyboard.
+            confirm ? h(Button, { id: 'dsh-ssh-keep', onClick: onResume }, t('keepEditing')) : null,
+            confirm ? h(Button, { variant: 'danger', onClick: onDiscard }, t('discardReload')) : null)),
+      ]
+    }
+
+    /**
+     * The host file as text, for a file the form cannot show.
+     * @param props - `t`, `view`, `rawText`, `busy`, `update`, `say`.
+     * @returns the editor.
+     */
+    function RawEditor({ t, view, rawText, busy, update, say }) {
+      return h('div', { className: 'dsh-ssh-list' },
+        h('p', { key: 'file', className: 'dsh-ssh-file' }, t('file', { path: view.file.path })),
+        h('p', { key: 'reason', id: 'dsh-ssh-reason', className: 'dsh-ssh-note' }, say(view.reason)),
+        h('textarea', {
+          className: 'dsh-ssh-raw',
+          value: rawText,
+          'aria-label': t('rawLabel'),
+          'aria-describedby': 'dsh-ssh-reason',
+          spellCheck: false,
+          disabled: busy,
+          onChange: (event) => update({ type: 'text', text: event.target.value }),
+        }))
+    }
+
     /** The editor page: the form, or the file as text when the form cannot show it. */
     function HostsEditor({ t, load, save, saveText, template }) {
-      const [state, setState] = useState(INITIAL)
-      const update = useCallback((action) => setState((previous) => reduce(previous, action)), [])
-      const view = viewOf(state)
+      const [state, update] = useReducer(reduce, INITIAL)
       const { status, snapshot, drafts, problems, rawText, busy, shown } = state
+      const local = localProblemsOf(drafts)
+      const view = viewOf(state, local)
       const say = (message) => (message === null || message === undefined ? '' : t(message.key, message.params))
       // The file picker is hidden; the Import button opens it, so the panel's buttons look alike.
       const fileInput = useRef(null)
@@ -1387,185 +1617,32 @@ window.__ModuleLoader__.load({
         update({ type: 'import', entries: result.entries })
       }
 
-      /** The problem under one field of one host, if any: one the Host reported, or one the form sees itself. */
-      const local = localProblemsOf(drafts)
-      const problemIn = (key, field) => [...problems, ...local].find((problem) => problem.key === key && problem.field === field) ?? null
-
-      /**
-       * One text or secret field of a host.
-       * @param draft - the host.
-       * @param field - the field's name.
-       * @param options - a placeholder, the input mode, and whether the value is a secret, the file needs
-       *   the field, or the value is a short number.
-       */
-      const input = (draft, field, { secret = false, required = false, narrow = false, placeholder = '', inputMode } = {}) => {
-        const id = idOf(draft.key, field)
-        const problemId = problemIdOf(draft.key, field)
-        const problem = problemIn(draft.key, field)
-        const revealed = shown[id] === true
-        const label = t(`field.${field}`)
-        const control = h('input', {
-          id,
-          className: 'dsh-ssh-input',
-          type: secret && !revealed ? 'password' : 'text',
-          value: draft[field],
-          placeholder,
-          inputMode,
-          autoComplete: secret ? 'new-password' : 'off',
-          spellCheck: false,
-          'data-invalid': problem ? 'true' : undefined,
-          'data-narrow': narrow ? 'true' : undefined,
-          'aria-invalid': problem ? 'true' : undefined,
-          'aria-required': required ? 'true' : undefined,
-          'aria-describedby': problem ? problemId : undefined,
-          disabled: busy,
-          onChange: (event) => update({ type: 'edit', key: draft.key, field, value: event.target.value }),
-        })
-        return h(Field, { id, label, required, problemId, problem: problem ? textOfProblem(t, problem) : null },
-          // The way to see a secret sits inside its field, so that the field lines up with the others.
-          secret ? h('div', { className: 'dsh-ssh-secret' }, control, h('button', {
-            type: 'button',
-            className: 'dsh-ssh-reveal',
-            'aria-pressed': revealed,
-            'aria-label': revealed ? t('hideField', { field: label }) : t('showField', { field: label }),
-            disabled: busy,
-            onClick: () => update({ type: 'show', id }),
-          }, revealed ? t('hide') : t('show'))) : control)
-      }
-
-      /** One host of the list: a card that shows its form only while it is edited. */
-      const host = (draft) => {
-        const aliasId = idOf(draft.key, 'alias')
-        const name = draft.alias.trim()
-        const expanded = expandedOf(state, draft, local)
-        // A card with a problem stays open, so the field to correct is never hidden; the way to close it is left out.
-        const hasProblems = state.problems.some((problem) => problem.key === draft.key) || local.some((problem) => problem.key === draft.key)
-        const entryProblem = problems.find((problem) => problem.key === draft.key && problem.field === 'entry') ?? null
-        const proxyProblem = problemIn(draft.key, 'proxy')
-        // A problem in a root field is shown beside the su box while su is off and the field is not drawn.
-        const hiddenRoot = draft.su ? [] : problems.filter((problem) => problem.key === draft.key && (problem.field === 'rootPassword' || problem.field === 'rootUsername'))
-        const copyButton = h(Button, {
-          disabled: !view.canCopy,
-          label: name !== '' ? t('copyHost', { name }) : t('copyHostUntitled'),
-          onClick: () => update({ type: 'copy', key: draft.key, now: Date.now() }),
-        }, t('copy'))
-        const removeButton = h(Button, {
-          variant: 'danger',
-          disabled: busy,
-          label: name !== '' ? t('remove', { name }) : t('removeUntitled'),
-          onClick: () => update({ type: 'remove', key: draft.key }),
-        }, t('removeShort'))
-        // A host that is not being edited is one line: its name, how the session reaches it, and what can be done with it.
-        if (!expanded) {
-          return h('li', { key: draft.key, className: 'dsh-ssh-host', 'data-expanded': 'false', role: 'group', 'aria-labelledby': aliasId },
-            h('div', { className: 'dsh-ssh-cardHead' },
-              h('div', { className: 'dsh-ssh-cardText' },
-                h('p', { className: 'dsh-ssh-cardAlias', id: aliasId }, name !== '' ? name : t('untitledHost')),
-                h('p', { className: 'dsh-ssh-cardSummary' }, summaryOfDraft(draft, t))),
-              h('div', { className: 'dsh-ssh-hostActions' },
-                h(Button, {
-                  id: idOf(draft.key, 'edit'),
-                  disabled: busy,
-                  label: name !== '' ? t('editHost', { name }) : t('editHostUntitled'),
-                  onClick: () => update({ type: 'expand', key: draft.key, open: true }),
-                }, t('edit')),
-                copyButton,
-                removeButton)))
-        }
-        return h('li', { key: draft.key, className: 'dsh-ssh-host', 'data-expanded': 'true' },
-          h('div', { className: 'dsh-ssh-hostBody', role: 'group', 'aria-labelledby': aliasId },
-            h('div', { className: 'dsh-ssh-hostHead' },
-              h('div', { className: 'dsh-ssh-alias' }, input(draft, 'alias', { required: true, placeholder: t('aliasPlaceholder') })),
-              h('div', { className: 'dsh-ssh-hostActions' },
-                hasProblems ? null : h(Button, {
-                  disabled: busy,
-                  label: name !== '' ? t('collapseHost', { name }) : t('collapseHostUntitled'),
-                  onClick: () => update({ type: 'expand', key: draft.key, open: false }),
-                }, t('collapse')),
-                copyButton,
-                removeButton)),
-            entryProblem ? h('p', { className: 'dsh-ssh-problem' }, textOfProblem(t, entryProblem)) : null,
-            // Where the host is: its address takes the room, its port is a short number.
-            h('div', { className: 'dsh-ssh-grid' },
-              input(draft, 'host', { required: true }),
-              input(draft, 'port', { narrow: true, placeholder: t('portPlaceholder'), inputMode: 'numeric' })),
-            // The account the session is opened with.
-            h('div', { className: 'dsh-ssh-grid' },
-              input(draft, 'username', { required: true }),
-              input(draft, 'password', { required: true, secret: true })),
-            // The hop between this Host and the SSH server. The proxy is optional and independent of su.
-            h('label', { className: 'dsh-ssh-check' },
-              h('input', {
-                id: idOf(draft.key, 'proxy'),
-                type: 'checkbox',
-                checked: draft.proxyEnabled,
-                'aria-describedby': proxyProblem ? problemIdOf(draft.key, 'proxy') : undefined,
-                'aria-invalid': proxyProblem ? 'true' : undefined,
-                disabled: busy,
-                onChange: () => update({ type: 'edit', key: draft.key, field: 'proxyEnabled', value: !draft.proxyEnabled }),
-              }),
-              t('proxy')),
-            proxyProblem ? h('p', { id: problemIdOf(draft.key, 'proxy'), className: 'dsh-ssh-problem' }, textOfProblem(t, proxyProblem)) : null,
-            draft.proxyEnabled ? [
-              h('div', { key: 'proxy-address', className: 'dsh-ssh-grid' },
-                input(draft, 'proxyHost', { required: true, placeholder: t('proxyHostPlaceholder') }),
-                input(draft, 'proxyPort', { narrow: true, placeholder: t('proxyPortPlaceholder'), inputMode: 'numeric' })),
-              h('div', { key: 'proxy-auth', className: 'dsh-ssh-grid' },
-                input(draft, 'proxyUsername'),
-                input(draft, 'proxyPassword', { secret: true })),
-              h('p', { key: 'proxy-note', className: 'dsh-ssh-note' }, t('proxyNote')),
-            ] : null,
-            h('label', { className: 'dsh-ssh-check' },
-              h('input', {
-                type: 'checkbox',
-                checked: draft.su,
-                'aria-describedby': hiddenRoot.length === 0 ? undefined : hiddenRoot.map((problem) => problemIdOf(draft.key, problem.field)).join(' '),
-                disabled: busy,
-                onChange: () => update({ type: 'edit', key: draft.key, field: 'su', value: !draft.su }),
-              }),
-              t('su')),
-            ...hiddenRoot.map((problem) => h('p', { key: problem.field, id: problemIdOf(draft.key, problem.field), className: 'dsh-ssh-problem' }, textOfProblem(t, problem))),
-            draft.su ? h('div', { className: 'dsh-ssh-grid' },
-              input(draft, 'rootUsername', { placeholder: t('rootUsernamePlaceholder') }),
-              input(draft, 'rootPassword', { required: true, secret: true })) : null,
-            // How the su prompt is told apart from ordinary output.
-            input(draft, 'suPromptPattern', { placeholder: t('suPromptPatternPlaceholder') })))
-      }
+      /** The problems of each host, keyed once, so a card does not rescan the whole list for every field. */
+      const byKey = problemsByKey(problems, local)
+      const at = (key) => byKey.get(key) ?? []
 
       let body = null
       if (view.raw) {
-        // The file as text, with the file's own text to start from.
-        body = h('div', { className: 'dsh-ssh-list' },
-          h('p', { key: 'file', className: 'dsh-ssh-file' }, t('file', { path: view.file.path })),
-          h('p', { key: 'reason', id: 'dsh-ssh-reason', className: 'dsh-ssh-note' }, say(view.reason)),
-          h('textarea', {
-            className: 'dsh-ssh-raw',
-            value: rawText,
-            'aria-label': t('rawLabel'),
-            'aria-describedby': 'dsh-ssh-reason',
-            spellCheck: false,
-            disabled: busy,
-            onChange: (event) => update({ type: 'text', text: event.target.value }),
-          }))
+        body = h(RawEditor, { t, view, rawText, busy, update, say })
       } else if (status === 'ready') {
         body = h('div', { className: 'dsh-ssh-list' },
           h('p', { key: 'file', className: 'dsh-ssh-file' }, t('file', { path: view.file.path })),
           view.file.missing ? h('p', { key: 'missing', className: 'dsh-ssh-note' }, t('fileMissing')) : null,
           h('p', { key: 'su', className: 'dsh-ssh-note' }, t('suNote')),
           drafts.length === 0 ? h('p', { key: 'empty', className: 'dsh-ssh-note' }, t('noHosts')) : null,
-          drafts.length === 0 ? null : h('ul', { className: 'dsh-ssh-list' }, drafts.map(host)))
+          drafts.length === 0 ? null : h('ul', { className: 'dsh-ssh-list' },
+            drafts.map((draft) => h(HostCard, {
+              key: draft.key,
+              draft,
+              cardProblems: at(draft.key),
+              expanded: expandedOf(state, draft, at(draft.key)),
+              view,
+              t,
+              update,
+              shown,
+              busy,
+            }))))
       }
-
-      // The two message regions are in the page from the start, so that only their text changes and a
-      // screen reader announces it: good news and the way back in the first, what needs attention in the
-      // second. An empty region takes no room.
-      const notice = view.notice
-      const goodNews = [
-        notice !== null && notice.level === 'status' ? { text: say(notice.message), tone: 'ok' } : null,
-        view.undoMessage ? { text: say(view.undoMessage), tone: 'note' } : null,
-        view.loading ? { text: say(view.loading), tone: 'note' } : null,
-      ].filter((part) => part !== null)
-      const alertMessage = notice !== null && notice.level === 'alert' ? say(notice.message) : ''
 
       return h('div', { className: 'dsh-ssh-page' },
         h('style', null, CSS),
@@ -1587,25 +1664,28 @@ window.__ModuleLoader__.load({
               h('h1', { className: 'dsh-ssh-title' }, t('title')),
               view.count ? h('span', { className: 'dsh-ssh-count' }, say(view.count)) : null,
               view.dirtyMessage ? h('span', { className: 'dsh-ssh-count' }, say(view.dirtyMessage)) : null,
-              h('div', { className: 'dsh-ssh-actions' },
-                view.canTemplate ? h(Button, { id: 'dsh-ssh-template', disabled: busy, onClick: downloadTemplate }, t('template')) : null,
-                view.canImport ? h(Button, { id: 'dsh-ssh-import', disabled: busy, onClick: () => fileInput.current?.click() }, t('import')) : null,
-                view.canExport ? h(Button, { id: 'dsh-ssh-export', disabled: busy, onClick: exportHosts }, t('export')) : null,
-                view.canAdd ? h(Button, { onClick: () => update({ type: 'add' }) }, t('add')) : null,
-                view.canReload ? h(Button, { id: 'dsh-ssh-reload', onClick: () => (view.dirty ? update({ type: 'askReload' }) : reload()) }, t('reload')) : null,
-                status === 'ready' && !view.raw ? h(Button, { variant: 'primary', disabled: !view.canSave, onClick: () => writeToHost(save({ revision: snapshot.revision, ...payloadOf(drafts) })) }, busy ? t('saving') : t('save')) : null,
-                status === 'ready' && view.raw ? h(Button, { variant: 'primary', disabled: !view.canSaveText, onClick: () => writeToHost(saveText({ revision: snapshot.revision, text: rawText })) }, busy ? t('saving') : t('saveText')) : null,
-                status === 'failed' ? h(Button, { id: 'dsh-ssh-retry', onClick: reload }, t('retry')) : null)),
-            h('div', { className: 'dsh-ssh-notice', 'data-level': 'status', role: 'status' },
-              goodNews.length === 0 && !view.undo ? null : h('div', { className: 'dsh-ssh-noticeRow' },
-                ...goodNews.map((part, index) => h('span', { key: index, 'data-tone': part.tone }, part.text)),
-                view.undo ? h(Button, { id: 'dsh-ssh-undo', onClick: () => update({ type: 'undo' }) }, t('undo')) : null)),
-            h('div', { className: 'dsh-ssh-notice', 'data-level': 'alert', role: 'alert' },
-              alertMessage === '' ? null : h('div', { className: 'dsh-ssh-noticeRow' },
-                alertMessage,
-                // The safe answer comes first, in the page and for the keyboard.
-                notice.confirm ? h(Button, { id: 'dsh-ssh-keep', onClick: () => update({ type: 'resume' }) }, t('keepEditing')) : null,
-                notice.confirm ? h(Button, { variant: 'danger', onClick: reload }, t('discardReload')) : null)),
+              h(Toolbar, {
+                t,
+                view,
+                busy,
+                onTemplate: downloadTemplate,
+                onImport: () => fileInput.current?.click(),
+                onExport: exportHosts,
+                onAdd: () => update({ type: 'add' }),
+                onAskReload: () => update({ type: 'askReload' }),
+                onReload: reload,
+                onSave: () => writeToHost(save({ revision: snapshot.revision, ...payloadOf(drafts) })),
+                onSaveText: () => writeToHost(saveText({ revision: snapshot.revision, text: rawText })),
+                onRetry: reload,
+              })),
+            h(NoticeBar, {
+              t,
+              view,
+              say,
+              onUndo: () => update({ type: 'undo' }),
+              onResume: () => update({ type: 'resume' }),
+              onDiscard: reload,
+            }),
             body)))
     }
 

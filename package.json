@@ -25,8 +25,9 @@
   ],
   "scripts": {
     "test": "node --test test/*.test.mjs",
+    "check": "node scripts/check.mjs",
     "pack": "node scripts/pack.mjs",
-    "prepublishOnly": "node --test test/*.test.mjs"
+    "prepublishOnly": "node --test test/*.test.mjs && node scripts/check.mjs"
   },
   "engines": {
     "node": ">=24.9.0",

@@ -25,6 +25,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import * as zlib from 'node:zlib'
 import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
@@ -39,20 +40,24 @@ const NOT_SHIPPED = new Set([...SECRETS, 'node_modules'])
 
 /** @returns the command-line options. */
 function options() {
-  const parsed = { out: undefined, install: true, test: true }
-  const arguments_ = process.argv.slice(2)
-  for (let index = 0; index < arguments_.length; index += 1) {
-    const argument = arguments_[index]
-    if (argument === '--out') parsed.out = arguments_[index + 1] !== undefined ? resolve(arguments_[index + 1]) : undefined
-    else if (argument === '--no-install') parsed.install = false
-    else if (argument === '--no-test') parsed.test = false
-    else {
-      fail(`unknown option "${argument}"; usage: node scripts/pack.mjs [--out <archive.zip>] [--no-install] [--no-test]`)
-    }
-    if (argument === '--out') index += 1
+  let parsed
+  try {
+    parsed = parseArgs({
+      args: process.argv.slice(2),
+      options: {
+        out: { type: 'string' },
+        'no-install': { type: 'boolean' },
+        'no-test': { type: 'boolean' },
+      },
+    }).values
+  } catch (error) {
+    fail(`${error.message}; usage: node scripts/pack.mjs [--out <archive.zip>] [--no-install] [--no-test]`)
   }
-  if (parsed.out === undefined) parsed.out = resolve(root, '..', `${manifest.name}-${manifest.version}.zip`)
-  return parsed
+  return {
+    out: parsed.out === undefined ? resolve(root, '..', `${manifest.name}-${manifest.version}.zip`) : resolve(parsed.out),
+    install: parsed['no-install'] !== true,
+    test: parsed['no-test'] !== true,
+  }
 }
 
 /** A failure that is reported as one line; the staging directory is still removed. */

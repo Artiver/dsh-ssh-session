@@ -193,29 +193,25 @@ export function apply(ctx, raw = {}) {
   }
 
   refresh()
+  /** Refresh the host list, reporting a failure instead of breaking the prompt or the timer. */
+  const refreshQuietly = () => {
+    try {
+      return refresh()
+    } catch (error) {
+      warn(`cannot refresh the host list (${error?.message ?? error})`)
+      return undefined
+    }
+  }
   ctx.systemPrompt.section({
     name: 'tool:ssh-session',
     order: ctx.systemPrompt.getSectionOrder('TOOL_PTY_PANEL'),
     // Resolved before each model step: the model is about to choose a host, so every alias named
     // here is registered by the time it may call terminal_open. A failure must not break the
     // prompt, so the aliases that remain registered are offered instead.
-    text: () => {
-      try {
-        return guidance(refresh())
-      } catch (error) {
-        warn(`cannot refresh the host list (${error?.message ?? error})`)
-        return guidance([...backends.keys()].sort())
-      }
-    },
+    text: () => guidance(refreshQuietly() ?? [...backends.keys()].sort()),
   })
   if (config.hostsRescanMs > 0) {
-    const timer = setInterval(() => {
-      try {
-        refresh()
-      } catch (error) {
-        warn(`cannot refresh the host list (${error?.message ?? error})`)
-      }
-    }, config.hostsRescanMs)
+    const timer = setInterval(refreshQuietly, config.hostsRescanMs)
     timer.unref?.()
     ctx.effect(() => () => clearInterval(timer), 'ssh-session.rescan()')
   }

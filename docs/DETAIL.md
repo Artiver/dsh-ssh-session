@@ -1,6 +1,6 @@
 # SSH sessions
 
-Persistent root shells on the hosts you configure, driven by the agent through the `terminal_*` tools. The DSH Host process holds each session itself, so it also works in a confined sandbox mode.
+Persistent root shells on the hosts you configure, driven by the agent through the `terminal_*` tools. The DSH Host process holds each session itself, so it also works in a confined sandbox mode; a host may connect through a SOCKS5 proxy.
 
 ## What it does
 
@@ -12,40 +12,9 @@ Persistent root shells on the hosts you configure, driven by the agent through t
 
 ## Setup
 
-1. Add your hosts. Open **SSH hosts** in the sidebar and fill them in on that page: the editor checks every host and creates the host file when it does not exist yet. **Download template** opens the system save dialog and saves the bundled `ssh-hosts.example.json` where you choose; fill it in and bring it back with **Import**. **Export** saves the hosts the form shows (including unsaved edits) as a JSON file of the same structure, for a backup. Or copy `ssh-hosts.example.json` to `ssh-hosts.json` in the plugin's data directory (`$DSH_HOME/dsh-ssh-session/`, which is `~/.dsh/dsh-ssh-session/` unless `DSH_HOME` is set; set `hostsFile` to keep it elsewhere) and fill in one entry per host:
+Install the package, then open **SSH hosts** in the sidebar and add one entry per host; the editor checks every entry and creates `$DSH_HOME/dsh-ssh-session/ssh-hosts.json` when it does not exist yet. `port` defaults to 22 and `rootUsername` to `root`; `su` runs only when both `rootUsername` and `rootPassword` have a value, so a host that is logged in to as root needs `username` and `password` only. An optional `proxy` object reaches the host through SOCKS5 CONNECT (type `socks5`, port 1080 by default, no authentication when both credentials are omitted).
 
-```json
-{
-  "hosts": {
-    "nas": {
-      "host": "192.168.1.20",
-      "port": 22,
-      "username": "ubuntu",
-      "password": "…",
-      "rootUsername": "root",
-      "rootPassword": "…"
-    }
-  }
-}
-```
-
-2. Check how each host is entered. `port` defaults to 22 and `rootUsername` to `root`. `su` runs only when both `rootUsername` and `rootPassword` have a value; a host that is logged in to as root needs `username` and `password` only. To go through a proxy, add `proxy` to the entry:
-
-```json
-{
-  "proxy": {
-    "type": "socks5",
-    "host": "127.0.0.1",
-    "port": 7890,
-    "username": "proxy-user",
-    "password": "proxy-password"
-  }
-}
-```
-
-`type` may be omitted and is always `socks5`; `port` defaults to 1080; leaving out both `username` and `password` means no authentication. The proxy resolves the target hostname (socks5h), so local DNS and `/etc/hosts` do not apply to proxied targets.
-
-3. Start a new session and ask, for example: “Open an SSH session to nas and show disk usage.”
+The [README](../README.md#主机文件) has the complete host-file format, the proxy fields, the configuration table, the editor walkthrough and the uninstall steps.
 
 ## Limits
 

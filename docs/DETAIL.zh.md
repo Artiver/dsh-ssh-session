@@ -1,6 +1,6 @@
 # SSH 会话
 
-在你配置的主机上打开持久的 root shell，由智能体通过 `terminal_*` 工具操作。会话由 DSH 的 Host 进程直接持有，在受限的沙箱模式下也能使用。
+在你配置的主机上打开持久的 root shell，由智能体通过 `terminal_*` 工具操作。会话由 DSH 的 Host 进程直接持有，在受限的沙箱模式下也能使用；主机可以经过 SOCKS5 代理连接。
 
 ## 功能
 
@@ -12,40 +12,9 @@
 
 ## 设置
 
-1. 添加主机。可以打开侧边栏里的 **SSH 主机**，在里面填写并保存：面板会检查每一台主机，主机文件还不存在时自动创建。面板顶部的 **模板** 会弹出系统的保存对话框，把随插件提供的 `ssh-hosts.example.json` 保存到选定的位置，照着填好后用 **导入** 把主机读进表单；**导出** 把表单里当前的主机（包括尚未保存的修改）保存成同样结构的 JSON 文件，可以当作备份。也可以把 `ssh-hosts.example.json` 复制为插件数据目录里的 `ssh-hosts.json`（`$DSH_HOME/dsh-ssh-session/`，没有设置 `DSH_HOME` 时就是 `~/.dsh/dsh-ssh-session/`；想放在别处就设 `hostsFile`），在文件里为每台主机填写一个条目：
+安装插件后，打开侧边栏里的 **SSH 主机**，为每台主机添加一个条目；面板会检查每个条目，主机文件 `$DSH_HOME/dsh-ssh-session/ssh-hosts.json` 不存在时会在保存时创建。`port` 默认为 22，`rootUsername` 默认为 `root`；`rootUsername` 和 `rootPassword` 都有值时才执行 `su`，因此以 root 直接登录的主机只需填写 `username` 和 `password`。需要经过代理时，在条目里加一个 `proxy` 对象，通过 SOCKS5 CONNECT 连接（类型为 `socks5`，端口默认 1080，账号和密码都省略时不认证）。
 
-```json
-{
-  "hosts": {
-    "nas": {
-      "host": "192.168.1.20",
-      "port": 22,
-      "username": "ubuntu",
-      "password": "…",
-      "rootUsername": "root",
-      "rootPassword": "…"
-    }
-  }
-}
-```
-
-2. 核对每台主机的连接方式。`port` 默认为 22，`rootUsername` 默认为 `root`。`rootUsername` 和 `rootPassword` 都有值时才执行 `su`；以 root 直接登录的主机只需填写 `username` 和 `password`。需要经过代理时，在条目里加 `proxy`：
-
-```json
-{
-  "proxy": {
-    "type": "socks5",
-    "host": "127.0.0.1",
-    "port": 7890,
-    "username": "代理账号",
-    "password": "代理密码"
-  }
-}
-```
-
-`type` 可省略，只支持 `socks5`；`port` 默认 1080；`username` 和 `password` 都省略时不认证。主机名交给代理解析（socks5h），本机 DNS 和 `/etc/hosts` 对代理目标不生效。
-
-3. 新建会话，例如输入：“打开到 nas 的 SSH 会话，看看磁盘占用。”
+主机文件的完整格式、代理字段、配置项、面板的逐项说明和卸载步骤见 [README](../README.md#主机文件)。
 
 ## 限制
 

@@ -8,18 +8,9 @@ import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { HostsError, aliasReader, listAliases, loadEntry, validateEntry } from '../lib/hosts.js'
+import { nextWriteTime, writeLater } from './support.mjs'
 
 const VALID = { host: '10.0.0.5', port: 2222, username: 'ubuntu', password: 'login-secret', rootUsername: 'root', rootPassword: 'root-secret' }
-
-/** Modification times move forward by a growing offset, so no two writes in these tests share one. */
-let offset = 0
-
-/** Write text to a file with a modification time later than that of any earlier write. */
-function writeLater(file, text) {
-  writeFileSync(file, text)
-  const time = new Date(Date.now() + (offset += 60_000))
-  utimesSync(file, time, time)
-}
 
 function tableWith(t, hosts) {
   const directory = mkdtempSync(join(tmpdir(), 'dsh-ssh-session-hosts-'))
@@ -182,7 +173,7 @@ test('the alias reader is told to forget a file a write kept the size and the ti
   })
   assert.deepEqual(read(file).aliases, ['nas'])
   // A write with the same length, given the modification time the file already had: the reader cannot tell.
-  const time = new Date(Date.now() + (offset += 60_000))
+  const time = nextWriteTime()
   utimesSync(file, time, time)
   assert.deepEqual(read(file).aliases, ['nas'])
   writeFileSync(file, JSON.stringify({ hosts: { box: VALID } }))

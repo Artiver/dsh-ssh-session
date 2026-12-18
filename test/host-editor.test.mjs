@@ -9,57 +9,16 @@ import { createHash } from 'node:crypto'
 import { chmodSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { EditorError, HOSTS_ROUTE, HOSTS_TEMPLATE_ROUTE, HOSTS_TEXT_ROUTE, MAX_BODY_BYTES, readForEditor, registerHostRoutes, saveEntries, saveText, tableProblems } from '../lib/host-editor.js'
+import { HOSTS_ROUTE, HOSTS_TEMPLATE_ROUTE, HOSTS_TEXT_ROUTE, MAX_BODY_BYTES, readForEditor, registerHostRoutes, saveEntries, saveText, tableProblems } from '../lib/host-editor.js'
+import { call, connection, nextWriteTime, posted, refusalOf, writeLater } from './support.mjs'
 
 const VALID = { host: '10.0.0.5', username: 'ubuntu', password: 'login-secret' }
-
-/** Modification times move forward by a growing offset, so no two writes in these tests share one. */
-let offset = 0
-
-/** Write text to a file with a modification time later than that of any earlier write. */
-function writeLater(file, text) {
-  writeFileSync(file, text)
-  const time = new Date(Date.now() + (offset += 60_000))
-  utimesSync(file, time, time)
-}
 
 /** A temporary directory with a host file path, removed with the test. */
 function directoryWith(t) {
   const directory = mkdtempSync(join(tmpdir(), 'dsh-ssh-session-editor-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
   return { directory, file: join(directory, 'ssh-hosts.json') }
-}
-
-/** A Web connection that keeps the routes registered on it, one per path as the real one does. */
-function connection() {
-  const routes = new Map()
-  return {
-    routes,
-    fetch: {
-      register: (route) => {
-        if (routes.has(route.path)) throw new Error(`exact Fetch route "${route.path}" is already registered`)
-        routes.set(route.path, route)
-        return () => routes.delete(route.path)
-      },
-    },
-  }
-}
-
-/** Call a registered route as the Web connection would. */
-const call = (route, init = {}) => route.fetch(new Request(`http://127.0.0.1${route.path}`, init))
-
-/** A POST body as the form sends it. */
-const posted = (value) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(value) })
-
-/** What a refusal comes to, or nothing when the operation succeeded. */
-function refusalOf(operation) {
-  try {
-    operation()
-    return undefined
-  } catch (error) {
-    assert.ok(error instanceof EditorError, `expected an EditorError, got ${error}`)
-    return { status: error.status, body: error.body }
-  }
 }
 
 test('a missing host file reads as an empty table that saving creates', (t) => {
@@ -287,7 +246,7 @@ test('the revision tells apart two versions of the file written in the same cloc
   assert.notEqual(readForEditor(file).revision, revision)
   assert.deepEqual(refusalOf(() => saveEntries(file, { revision, entries: [] })), { status: 409, body: { error: 'changed' } })
   // A file that was only touched, as a sync tool does, is not another version.
-  const touched = new Date(Date.now() + offset + 60_000)
+  const touched = nextWriteTime()
   utimesSync(file, touched, touched)
   assert.equal(readForEditor(file).revision, revisionOf(file))
   // Saving against the revision the form read is accepted once the file is only touched.

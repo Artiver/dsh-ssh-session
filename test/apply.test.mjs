@@ -5,26 +5,17 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply, resolveConfig } from '../index.js'
+import { writeLater } from './support.mjs'
 
 const ENTRY = { host: '10.0.0.5', username: 'ubuntu', password: 'login-secret', rootPassword: 'root-secret' }
-
-/** Modification times move forward by a growing offset, so no two writes in these tests share one. */
-let offset = 0
 
 /** The host file with one valid entry per alias. */
 function hostTable(aliases) {
   return JSON.stringify({ hosts: Object.fromEntries(aliases.map((alias) => [alias, ENTRY])) })
-}
-
-/** Write text to a file with a modification time later than that of any earlier write. */
-function writeLater(file, text) {
-  writeFileSync(file, text)
-  const time = new Date(Date.now() + (offset += 60_000))
-  utimesSync(file, time, time)
 }
 
 /**

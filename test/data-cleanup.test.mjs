@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DATA_DELETE_ROUTE, DATA_ROUTE, deleteDataDirectory, inspectDataDirectory, registerDataRoutes } from '../lib/data-cleanup.js'
-import { EditorError } from '../lib/host-editor.js'
+import { call, connection, posted, refusalOf } from './support.mjs'
 
 /** A temporary harness home; the plugin's directory is created by the test that needs it. */
 function harness(t) {
@@ -27,38 +27,6 @@ function configOf(directory, overrides = {}) {
     ...overrides,
   }
 }
-
-/** What a refusal comes to, or nothing when the operation succeeded. */
-function refusalOf(operation) {
-  try {
-    operation()
-    return undefined
-  } catch (error) {
-    assert.ok(error instanceof EditorError, `expected an EditorError, got ${error}`)
-    return { status: error.status, body: error.body }
-  }
-}
-
-/** A Web connection that keeps the routes registered on it, one per path as the real one does. */
-function connection() {
-  const routes = new Map()
-  return {
-    routes,
-    fetch: {
-      register: (route) => {
-        if (routes.has(route.path)) throw new Error(`exact Fetch route "${route.path}" is already registered`)
-        routes.set(route.path, route)
-        return () => routes.delete(route.path)
-      },
-    },
-  }
-}
-
-/** Call a registered route as the Web connection would. */
-const call = (route, init = {}) => route.fetch(new Request(`http://127.0.0.1${route.path}`, init))
-
-/** A POST body as the dialog sends it. */
-const posted = (value) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(value) })
 
 test('a directory that is not there yet has nothing to delete', (t) => {
   const { home, directory, data } = harness(t)
