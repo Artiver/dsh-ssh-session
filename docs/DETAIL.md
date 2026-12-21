@@ -24,6 +24,7 @@ The [README](../README.md#主机文件) has the complete host-file format, the p
 - The DSH Host process makes the SSH connection, outside the session's local sandbox. Whatever the remote shell prints, including its prompt, is visible to the agent.
 - On first contact a host key is trusted and recorded; a changed key is refused.
 - Only SOCKS5 CONNECT is supported. The proxy sees the target hostname and the size of the traffic, but the SSH payload stays encrypted; use a trusted proxy, especially on the first TOFU connection. A proxy failure never echoes the proxy address, account or password.
+- The jump host (`via`) was removed in 0.1.3: a `via` left in an older host file is ignored and the session connects to the host directly. Use a `proxy`, or forward a local port to the host and point `host` and `port` at it.
 - An older plugin version ignores `proxy`: after a downgrade those hosts try a direct connection, which may fail or bypass the proxy.
 - Do not enable another composition that mounts `@deepseek-ai/dsh-tool-terminal` at the same time; the tool names would collide.
 - While you edit in the **SSH hosts** panel, passwords are shown on the page. Save before you switch to another panel or leave the page; unsaved changes are lost. The file **Export** writes is plain text, like the host file.

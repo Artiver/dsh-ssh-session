@@ -41,13 +41,13 @@ dsh plugin --profile web add dsh-ssh-session
 
 **安装不需要批准任何构建脚本。** 运行依赖是 `@electerm/ssh2`（`ssh2` 的纯 JavaScript 分支，去掉了上游可选的 `cpu-features` 原生加速模块和 `install` 脚本）和 `socks`（纯 JavaScript 的 SOCKS5 客户端）。两者及其依赖全部是纯 JS 包，没有 `install`/`postinstall` 脚本，pnpm 因此不需要执行任何依赖的构建脚本——不会出现 **Allow these scripts and retry** 提示，也不会调用 node-gyp 去下载 Node 头文件、寻找 Visual Studio 再失败退出；本机不需要 C++ 编译器或 Python，安装只是下载并解压纯 JS 包。
 
-> 刚发布 24 小时内的版本可能不会被动选中（pnpm 的 `minimumReleaseAge`）。要立刻验证新版本，写明确版本号：`dsh plugin --profile web add dsh-ssh-session@0.1.2`。
+> 刚发布 24 小时内的版本可能不会被动选中（pnpm 的 `minimumReleaseAge`）。要立刻验证新版本，写明确版本号：`dsh plugin --profile web add dsh-ssh-session@0.1.3`。
 
 ### 从安装包或目录安装（离线）
 
 没有 npm 网络时，用 `npm run pack` 生成的 zip，或直接把源码目录指给 DSH：
 
-1. 把 `dsh-ssh-session-0.1.2.zip` 解压到一个固定位置，例如 `C:\dsh-plugins\`，得到 `C:\dsh-plugins\dsh-ssh-session`。DSH 会一直引用这个目录，不要放在临时文件夹里，也不要在安装后移动。
+1. 把 `dsh-ssh-session-0.1.3.zip` 解压到一个固定位置，例如 `C:\dsh-plugins\`，得到 `C:\dsh-plugins\dsh-ssh-session`。DSH 会一直引用这个目录，不要放在临时文件夹里，也不要在安装后移动。
 2. 在 DSH 的 **插件**（Plugins）页面选择 **添加插件**（Add plugin），选中 `dsh-ssh-session` 目录。
 3. 在插件列表里确认 `dsh-ssh-session` 已启用，它包含的三行 `@deepseek-ai/dsh-terminal`、`@deepseek-ai/dsh-tool-terminal` 和 `dsh-ssh-session` 也都已启用。如果界面提示需要重启，重启 DSH。
 4. 填写主机：在 DSH 的左侧栏里点击 **SSH 主机**，在打开的页面里添加主机（见[在界面中编辑主机](#在界面中编辑主机)）；需要从示例开始时，点页面顶部的 **模板**，填好后用 **导入** 读回。也可以把 `ssh-hosts.example.json` 复制为 `ssh-hosts.json` 放进数据目录再编辑（位置见[文件放在哪里](#文件放在哪里)）。
@@ -57,7 +57,7 @@ dsh plugin --profile web add dsh-ssh-session
 
 ### 关于依赖
 
-- 从 npm 安装时，`package.json` 的 `dependencies` 由 pnpm 安装，插件包只包含源码和资源（`npm pack` 约 62 kB）。`@electerm/ssh2`、`socks` 及其依赖全部是纯 JavaScript 包，没有任何 `install`/`postinstall` 脚本。
+- 从 npm 安装时，`package.json` 的 `dependencies` 由 pnpm 安装，插件包只包含源码和资源（`npm pack` 约 69 kB）。`@electerm/ssh2`、`socks` 及其依赖全部是纯 JavaScript 包，没有任何 `install`/`postinstall` 脚本。
 - 以本地目录或 zip 方式添加的 bundle 是按链接安装的，DSH 不会为它安装依赖，所以这种安装包里直接带有 `node_modules`。
 
 ### 打包
@@ -178,6 +178,8 @@ npm run pack
 
 校验失败的条目会被跳过并写入日志。日志和工具错误里只出现别名和字段名，不出现字段值和文件路径。
 
+0.1.3 起不再支持跳板机（旧主机文件里的 `via`）：这个字段会被忽略，会话直接连接这台主机。面板不显示它，保存时仍原样保留，可以手动从文件里删掉。以前靠 `via` 连接的主机，请改用上面的 `proxy`，或者在本机把端口转发到目标主机（例如 `ssh -N -L 2222:git.internal:22 jump-host`），再把 `host`、`port` 填成 `127.0.0.1:2222`。
+
 ### 在界面中编辑主机
 
 在 DSH 的左侧栏里点击 **SSH 主机**（在 **插件** 和 **自动化任务** 下面），中间一栏就是主机编辑器。它和 **插件** 页一样占据中间一栏；侧边栏没有这个入口时（例如没有 Web 界面），编辑器也不会出现。
@@ -250,6 +252,7 @@ DSH 没有“插件卸载时执行”的钩子：`remove_bundle` 先停用并卸
 - `terminal_signal` 的 `SIGINT`、`SIGTSTP` 以按键形式发往远端终端；其余信号通过关闭 SSH 通道让远端会话挂断。结果里的进程组编号固定为 `0`，因为远端前台进程组无法从本地获知。
 - 远端 root shell 不是 bash 或 zsh 时没有提示符标记，每次发送要等到输出静默才返回。
 - 代理只支持 SOCKS5 CONNECT（不支持 UDP ASSOCIATE、GSSAPI 认证或 HTTP 代理）。主机名由代理解析，本机 DNS 和 `/etc/hosts` 对代理目标不生效。
+- 跳板机（`via`）已在 0.1.3 移除：旧主机文件里的 `via` 会被忽略，这些主机会直连，需要改用 `proxy` 或本机端口转发（见[主机文件](#主机文件)）。
 - 旧版本插件会忽略 `proxy` 字段：降级后这些主机会尝试直连。如果代理是唯一可达路径，连接会失败；如果直连也可达，则等于绕过了代理，升级/降级时请留意。
 - 不配置 `rootPassword` 的主机不执行 `su`，插件也不检查登录账号是否为 root。登录账号不是 root 时，会话以该账号的身份运行，而模型收到的说明仍然把 SSH 会话当作 root 会话。
 - 会话不跨 DSH 重启保留。
