@@ -115,7 +115,10 @@ test('the guidance is registered once and offers a host added after startup at t
   assert.equal(state.sections.length, 1)
   assert.deepEqual(types(state), ['ssh/nas'])
   assert.match(guidanceNow(state), /Configured hosts: "ssh\/nas"\./)
-  assert.match(guidanceNow(state), /file_upload and file_download/)
+  // The transfer tools describe themselves; the guidance names no transfer rule.
+  assert.doesNotMatch(guidanceNow(state), /file_upload|file_download/)
+  const upload = state.tools.find((tool) => tool.name === 'file_upload')
+  assert.match(upload.parameters.properties.host.description, /"ssh\/" in terminal_open types/)
 
   writeLater(config.hostsFile, hostTable(['nas', 'router']))
   assert.match(guidanceNow(state), /Configured hosts: "ssh\/nas", "ssh\/router"\./)

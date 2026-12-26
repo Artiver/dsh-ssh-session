@@ -63,9 +63,13 @@ test('the tools declare their schemas and render the canonical result without fi
     assert.deepEqual(tool.output.render({}, value), [{ type: 'text', text: JSON.stringify(value) }])
     assert.equal(typeof tool.execute, 'function')
   }
+  // Each description names the protocol and no parameter rule; those live on their parameters.
   assert.match(byName.file_upload.description, /SCP or SFTP/)
-  assert.match(byName.file_download.description, /overwrite/)
+  assert.match(byName.file_download.description, /SCP or SFTP/)
+  assert.doesNotMatch(byName.file_upload.description, /localPath|remotePath|overwrite/)
+  assert.doesNotMatch(byName.file_download.description, /localPath|remotePath|overwrite/)
   assert.ok(byName.file_upload.parameters.properties.localPath.description.includes('session workspace'))
+  assert.match(byName.file_download.parameters.properties.overwrite.description, /Default false/)
 })
 
 test('arguments are validated before the workspace or a transfer is touched', async (t) => {

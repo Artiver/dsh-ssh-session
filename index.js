@@ -94,21 +94,25 @@ export function resolveConfig(raw = {}, { env = process.env, home = homedir() } 
 }
 
 /**
- * The fixed guidance the model receives about SSH sessions.
+ * The fixed guidance the model receives about SSH sessions: only what it cannot
+ * learn elsewhere. The terminal tools' own `tool:pty` section says when to use a
+ * terminal and how to read an `inferred_idle` or `timeout` result, and the two
+ * transfer tools describe their own paths and protocols, so none of that is
+ * repeated here. The host list comes last: it is the only part that changes
+ * while the plugin runs, and a change leaves everything before it in the prompt
+ * cacheable.
  * @param aliases - configured host aliases.
  * @returns the guidance text.
  */
 function guidance(aliases) {
   const hosts = aliases.length === 0 ? 'none yet' : aliases.map((alias) => `"ssh/${alias}"`).join(', ')
-  return 'SSH sessions: terminal_open with type "ssh/<host>" opens a persistent root shell on that configured host, by logging in as root or by switching to root with su. '
-    + 'Nothing from the session is shown to the user unless you report it. '
-    + `Configured hosts: ${hosts}. `
+  return 'SSH sessions: terminal_open with type "ssh/<host>" opens a persistent root shell on that configured host, '
+    + 'and every command sent to it runs as root on the remote host without further approval. '
     + 'Connection details and passwords come from the host configuration and are never part of the conversation: do not ask for them, '
     + 'and never type a password into a session. '
-    + 'Commands in an SSH session run as root on the remote host without further approval. '
-    + 'Use an SSH session for remote work that needs shell state or interactive input. '
-    + 'File transfers use the same host aliases with file_upload and file_download, through each host\'s configured file transfer protocol (SCP or SFTP); local paths are relative to the session workspace and must stay inside it. '
-    + 'The cwd argument does not apply to SSH sessions. An inferred_idle or timeout result does not prove the foreground command exited.'
+    + 'Nothing from the session is shown to the user unless you report it. '
+    + 'The cwd argument does not apply to SSH sessions. '
+    + `Configured hosts: ${hosts}.`
 }
 
 /**
