@@ -4,10 +4,10 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { HostsError, aliasReader, listAliases, loadEntry, validateEntry } from '../lib/hosts.js'
+import { HostsError, aliasReader, inspectEntry, listAliases, loadEntry, parseHostFileText, readHostTable, validateEntry } from '../lib/hosts.js'
 import { nextWriteTime, writeLater } from './support.mjs'
 
 const VALID = { host: '10.0.0.5', port: 2222, username: 'ubuntu', password: 'login-secret', rootUsername: 'root', rootPassword: 'root-secret' }
@@ -29,6 +29,7 @@ test('a complete entry validates with its defaults and keeps passwords untrimmed
     password: ' spaced ',
     rootUsername: 'root',
     rootPassword: 'root-secret',
+    fileTransfer: 'scp',
     useSu: true,
   })
 })
@@ -49,11 +50,92 @@ test('su runs only when both rootUsername and rootPassword have a value', () => 
     password: 'login-secret',
     rootUsername: 'root',
     rootPassword: '',
+    fileTransfer: 'scp',
     useSu: false,
   })
   // A value that is present but is not text is a mistake, not a request to skip su.
   assert.throws(() => validateEntry('nas', { ...VALID, rootPassword: 1234 }), /hosts\[nas\]\.rootPassword must be a non-empty string/)
   assert.throws(() => validateEntry('nas', { ...VALID, rootUsername: null }), /hosts\[nas\]\.rootUsername must be a non-empty string/)
+})
+
+test('fileTransfer defaults to scp and accepts only scp or sftp', () => {
+  assert.equal(validateEntry('nas', VALID).fileTransfer, 'scp')
+  assert.equal(validateEntry('nas', { ...VALID, fileTransfer: 'scp' }).fileTransfer, 'scp')
+  assert.equal(validateEntry('nas', { ...VALID, fileTransfer: 'sftp' }).fileTransfer, 'sftp')
+  for (const value of ['ftp', 'SFTP', '', 5, null]) {
+    assert.throws(() => validateEntry('nas', { ...VALID, fileTransfer: value }), (error) => {
+      assert.ok(error instanceof HostsError)
+      assert.equal(error.message, 'hosts[nas].fileTransfer must be "scp" or "sftp"')
+      assert.equal(error.field, 'fileTransfer')
+      assert.equal(error.rule, 'transfer')
+      return true
+    })
+  }
+})
+
+test('inspectEntry lists every broken field of one entry in a stable order', () => {
+  const { entry, problems } = inspectEntry('nas', {
+    host: '',
+    port: 70_000,
+    username: ' ',
+    password: 7,
+    rootUsername: '1; rm',
+    suPromptPattern: '(',
+    fileTransfer: 'ftp',
+    proxy: { type: 'http', host: 'proxy', port: 0, username: '', password: 'secret', extra: 1 },
+  })
+  assert.equal(entry.host, 'host')
+  assert.equal(entry.fileTransfer, 'ftp')
+  assert.equal(entry.useSu, false)
+  assert.deepEqual(problems, [
+    { field: 'host', rule: 'required' },
+    { field: 'username', rule: 'required' },
+    { field: 'password', rule: 'required' },
+    { field: 'fileTransfer', rule: 'transfer' },
+    { field: 'proxy', rule: 'proxyType' },
+    { field: 'proxyPort', rule: 'port' },
+    { field: 'proxyUsername', rule: 'required' },
+    { field: 'port', rule: 'port' },
+    { field: 'rootUsername', rule: 'account' },
+    { field: 'suPromptPattern', rule: 'regex' },
+  ])
+  assert.ok(!JSON.stringify(problems).includes('secret'))
+  // A non-object entry yields one problem and no entry.
+  assert.deepEqual(inspectEntry('nas', 'host'), { entry: undefined, problems: [{ field: 'entry', rule: 'object' }] })
+  assert.deepEqual(inspectEntry('bad alias!', {}), { entry: undefined, problems: [{ field: 'alias', rule: 'alias' }] })
+  // A broken suPromptPattern does not stop the other problems from being reported.
+  assert.deepEqual(inspectEntry('nas', { ...VALID, suPromptPattern: '(' }).problems, [{ field: 'suPromptPattern', rule: 'regex' }])
+})
+
+test('host file text parsing accepts a byte order mark and rejects non-JSON', () => {
+  assert.deepEqual(parseHostFileText('\uFEFF{"hosts":{"nas":{}}}'), { hosts: { nas: {} } })
+  assert.deepEqual(parseHostFileText('{"hosts":{}}'), { hosts: {} })
+  assert.equal(parseHostFileText('{"hosts": ['), undefined)
+  assert.equal(parseHostFileText(''), undefined)
+})
+
+test('readHostTable explains an unreadable, malformed or wrongly shaped file without naming its path', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'dsh-ssh-session-hosts-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const missing = join(directory, 'missing.json')
+  assert.throws(() => readHostTable(missing), (error) => {
+    assert.ok(error instanceof HostsError)
+    assert.equal(error.missing, true)
+    assert.match(error.message, /^cannot read the SSH host file \(ENOENT\)$/)
+    assert.ok(!error.message.includes(directory))
+    return true
+  })
+  const malformed = join(directory, 'malformed.json')
+  writeFileSync(malformed, '[')
+  assert.throws(() => readHostTable(malformed), /the SSH host file is not valid JSON/)
+  for (const text of ['[]', '{}', '{"hosts": []}', '{"hosts": null}']) {
+    const file = join(directory, 'wrong.json')
+    writeFileSync(file, text)
+    assert.throws(() => readHostTable(file), /must contain an object with a "hosts" record/)
+  }
+  const unreadable = join(directory, 'folder.json')
+  mkdirSync(unreadable)
+  assert.throws(() => readHostTable(unreadable), (error) => error.missing === false && /EISDIR/.test(error.message))
 })
 
 test('a SOCKS5 proxy is optional, defaults its port and type, and keeps its credentials off the message', () => {

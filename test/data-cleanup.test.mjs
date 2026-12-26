@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DATA_DELETE_ROUTE, DATA_ROUTE, deleteDataDirectory, inspectDataDirectory, registerDataRoutes } from '../lib/data-cleanup.js'
+import { DATA_DELETE_ROUTE, DATA_ROUTE, deleteDataDirectory, inspectDataDirectory, registerDataRoutes } from '../lib/web/data-cleanup.js'
 import { call, connection, posted, refusalOf } from './support.mjs'
 
 /** A temporary harness home; the plugin's directory is created by the test that needs it. */

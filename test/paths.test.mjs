@@ -6,7 +6,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { join, resolve, sep } from 'node:path'
-import { dataDirectory, resolveDshHome } from '../lib/paths.js'
+import { dataDirectory, expandHome, resolveDshHome } from '../lib/paths.js'
 import { resolveConfig } from '../index.js'
 
 /** An absolute path that exists on this platform only as a name. */
@@ -28,6 +28,15 @@ test('a configured home is otherwise taken as the path it spells', () => {
   // A named user's home is not this user's, so it stays as written and resolves against the working directory.
   assert.equal(resolveDshHome({ DSH_HOME: `~alice${sep}elsewhere` }, HOME), resolve(`~alice${sep}elsewhere`))
   assert.equal(resolveDshHome({ DSH_HOME: 'relative/home' }, HOME), resolve('relative/home'))
+})
+
+test('only a leading tilde naming this user is expanded', () => {
+  assert.equal(expandHome('~', HOME), HOME)
+  assert.equal(expandHome(`~${sep}hosts.json`, HOME), join(HOME, 'hosts.json'))
+  assert.equal(expandHome('~/hosts.json', HOME), join(HOME, 'hosts.json'))
+  assert.equal(expandHome(`~alice${sep}hosts.json`, HOME), `~alice${sep}hosts.json`)
+  assert.equal(expandHome('a~/b', HOME), 'a~/b')
+  assert.equal(expandHome('relative', HOME), 'relative')
 })
 
 test('the plugin keeps its files in one directory below the harness home', () => {
@@ -54,4 +63,53 @@ test('an absolute path is used as written and a tilde is expanded', () => {
   )
   assert.equal(elsewhere.hostsFile, ELSEWHERE)
   assert.equal(elsewhere.knownHostsFile, join(HOME, 'known-hosts.json'))
+})
+
+test('the configuration defaults match the documented timings and transfer budget', () => {
+  const config = resolveConfig({}, { env: {}, home: HOME })
+  assert.equal(config.hostsRescanMs, 0)
+  assert.equal(config.hostKeyPolicy, 'tofu')
+  assert.equal(config.approval, 'never')
+  assert.equal(config.cols, 160)
+  assert.equal(config.rows, 40)
+  assert.equal(config.connectTimeoutMs, 20_000)
+  assert.equal(config.suPromptTimeoutMs, 30_000)
+  assert.equal(config.promptTailGraceMs, 150)
+  assert.equal(config.idleSilenceMs, 2_000)
+  assert.equal(config.markerIdleMs, 10_000)
+  assert.equal(config.timeoutMs, 30_000)
+  assert.equal(config.maxReadBytes, 262_144)
+  assert.equal(config.scrollbackLines, 2_000)
+  assert.equal(config.scrollbackMaxBytes, 1_048_576)
+  assert.equal(config.transferTimeoutMs, 600_000)
+  assert.equal(config.promptMarker, true)
+  // Options given are kept, including a zero hostsRescanMs (the default).
+  const tuned = resolveConfig({ hostsRescanMs: 0, transferTimeoutMs: 5_000, promptMarker: false, approval: 'always', hostKeyPolicy: 'strict' }, { env: {}, home: HOME })
+  assert.equal(tuned.transferTimeoutMs, 5_000)
+  assert.equal(tuned.promptMarker, false)
+  assert.equal(tuned.approval, 'always')
+  assert.equal(tuned.hostKeyPolicy, 'strict')
+})
+
+test('the configuration refuses values that could not work and names the field', () => {
+  const options = { env: {}, home: HOME }
+  for (const field of ['hostsFile', 'knownHostsFile']) {
+    for (const value of ['', '   ', 5, null]) {
+      assert.throws(() => resolveConfig({ [field]: value }, options), new RegExp(`ssh-session: ${field} must be a non-empty path`))
+    }
+  }
+  assert.throws(() => resolveConfig({ hostKeyPolicy: 'accept-all' }, options), /hostKeyPolicy must be "tofu" or "strict"/)
+  assert.throws(() => resolveConfig({ approval: 'sometimes' }, options), /approval must be "always" or "never"/)
+  for (const field of [
+    'hostsRescanMs', 'connectTimeoutMs', 'suPromptTimeoutMs', 'promptTailGraceMs', 'idleSilenceMs',
+    'markerIdleMs', 'timeoutMs', 'maxReadBytes', 'cols', 'rows', 'scrollbackLines', 'scrollbackMaxBytes', 'transferTimeoutMs',
+  ]) {
+    for (const value of [-1, 1.5, Number.NaN, '10', null]) {
+      assert.throws(() => resolveConfig({ [field]: value }, options), new RegExp(`ssh-session: ${field} must be a positive integer`), `${field}=${String(value)}`)
+    }
+    if (field !== 'hostsRescanMs') {
+      assert.throws(() => resolveConfig({ [field]: 0 }, options), new RegExp(`ssh-session: ${field} must be a positive integer`), `${field}=0`)
+    }
+  }
+  assert.equal(resolveConfig({ hostsRescanMs: 0 }, options).hostsRescanMs, 0)
 })

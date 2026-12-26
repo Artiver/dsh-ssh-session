@@ -5,7 +5,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { loadSsh2 } from '../lib/ssh2-client.js'
+import { loadSsh2 } from '../lib/ssh/client.js'
 import { ssh2Directory } from './fake-host.mjs'
 
 test('the SSH client loads as a constructor from a named node_modules directory', async () => {

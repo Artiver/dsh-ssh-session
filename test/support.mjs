@@ -9,7 +9,7 @@
  */
 import assert from 'node:assert/strict'
 import { utimesSync, writeFileSync } from 'node:fs'
-import { EditorError } from '../lib/editor-http.js'
+import { EditorError } from '../lib/web/http.js'
 
 /** Modification times move forward by a growing offset, so no two writes in the tests share one. */
 let offset = 0

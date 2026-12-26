@@ -4,10 +4,12 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ChannelSession, holdIncomplete, openChannelSession, printable, tailBytes } from '../lib/channel-session.js'
+import { ChannelSession, holdIncomplete, openChannelSession, printable, tailBytes } from '../lib/ssh/session.js'
+import { DEFAULT_SU_PROMPT } from '../lib/ssh/client.js'
 import { loadEntry } from '../lib/hosts.js'
 import { ssh2Directory, startFakeHost } from './fake-host.mjs'
 import { startFakeSocks } from './fake-socks.mjs'
@@ -329,4 +331,151 @@ test('text bounds keep the newest bytes without splitting a code point', () => {
   assert.deepEqual(bounded, { text: 'b€c', truncated: true })
   assert.equal(Buffer.byteLength(bounded.text, 'utf8'), 5)
   assert.equal(bounded.text.length, 3)
+  assert.deepEqual(tailBytes('abc', 0), { text: '', truncated: true })
+  assert.deepEqual(tailBytes('', 0), { text: '', truncated: false })
+})
+
+test('output helpers leave a sequence longer than the carry bound and keep complete sequences whole', () => {
+  const long = `a\u001b${'b'.repeat(33)}`
+  assert.deepEqual(holdIncomplete(long), { text: long, carry: '' })
+  assert.deepEqual(holdIncomplete('x\u001b[31m'), { text: 'x\u001b[31m', carry: '' })
+  assert.deepEqual(holdIncomplete('x\u001b]0;t\u001b\\'), { text: 'x\u001b]0;t\u001b\\', carry: '' })
+  assert.deepEqual(holdIncomplete('x\u001b]unfinished'), { text: 'x', carry: '\u001b]unfinished' })
+})
+
+/** A channel and client that a test drives by emitting its own events. */
+function manualSession() {
+  const channel = new EventEmitter()
+  channel.written = []
+  channel.write = (data) => {
+    channel.written.push(typeof data === 'string' ? data : Buffer.from(data).toString('utf8'))
+    return true
+  }
+  channel.close = () => { channel.closed = true }
+  const client = new EventEmitter()
+  const session = new ChannelSession(channel, client, {
+    promptTailGraceMs: 10,
+    idleSilenceMs: 20,
+    markerIdleMs: 30,
+    timeoutMs: 100,
+    maxReadBytes: 1_000,
+    scrollbackLines: 10,
+    scrollbackMaxBytes: 1_000,
+  })
+  return { channel, client, session }
+}
+
+test('the su password is written once at the prompt and repeated prompts or failures are detected', () => {
+  const login = (session) => {
+    session.login = {
+      password: 'root-secret', prompt: new RegExp(DEFAULT_SU_PROMPT, 'i'), answered: false, pre: '', failure: undefined,
+    }
+    return session.login
+  }
+
+  const first = manualSession()
+  const loginState = login(first.session)
+  first.channel.emit('data', Buffer.from('login: ubuntu\r\nPassword: '))
+  assert.equal(loginState.answered, true)
+  assert.equal(loginState.failure, undefined)
+  assert.deepEqual(first.channel.written, ['root-secret\n'])
+  assert.ok(!first.session.text().includes('root-secret'))
+  // A second password prompt after the answer is a rejection; it never writes the password again.
+  first.channel.emit('data', Buffer.from('\r\nPassword: '))
+  assert.equal(loginState.failure, 'su asked for the root password again, so it rejected the password')
+  assert.equal(first.channel.written.length, 1)
+
+  for (const [text, failure] of [
+    ['su: Authentication failure\r\n', 'su rejected the root password'],
+    ['Sorry, try again.\r\n', 'su rejected the root password'],
+    ['bash: su: command not found\r\n', 'su is not available on the host'],
+    ['/bin/sh: /su: not found\r\n', 'su is not available on the host'],
+  ]) {
+    const manual = manualSession()
+    const state = login(manual.session)
+    manual.channel.emit('data', Buffer.from(text))
+    assert.equal(state.failure, failure, text)
+    assert.deepEqual(manual.channel.written, [], text)
+  }
+  // Ordinary output before the prompt fails nothing and leaves the login waiting.
+  const quiet = manualSession()
+  const waiting = login(quiet.session)
+  quiet.channel.emit('data', Buffer.from('Last login: today\r\n'))
+  assert.equal(waiting.answered, false)
+  assert.equal(waiting.failure, undefined)
+  assert.deepEqual(quiet.channel.written, [])
+})
+
+test('reads validate their bounds and page through retained lines newest-first', () => {
+  const { channel, session } = manualSession()
+  assert.deepEqual(session.read({}), { text: '', totalLines: 0, lineBegin: 0, lineEnd: 0, truncated: false })
+  channel.emit('data', Buffer.from('line0\r\nline1\r\nline2\r\n'))
+  assert.deepEqual(session.read({}), { text: 'line0\nline1\nline2', totalLines: 3, lineBegin: 0, lineEnd: 3, truncated: false })
+  assert.deepEqual(session.read({ offset: 1, count: 1 }), { text: 'line1', totalLines: 3, lineBegin: 1, lineEnd: 2, truncated: false })
+  assert.deepEqual(session.read({ offset: 10, count: 5 }), { text: '', totalLines: 3, lineBegin: 10, lineEnd: 10, truncated: false })
+  for (const request of [{ offset: -1 }, { offset: 1.5 }, { offset: '1' }, { count: 0 }, { count: -2 }, { count: 1.5 }, { count: '1' }]) {
+    assert.throws(() => session.read(request), /The read (offset|count) must be/, JSON.stringify(request))
+  }
+})
+
+test('a send is refused when closing, exited or pre-aborted, and interrupt writes Ctrl-C', () => {
+  const closing = manualSession().session
+  closing.closing = true
+  assert.throws(() => closing.startSend({ text: 'ls', submit: true }), /SSH session is closing/)
+
+  const exited = manualSession().session
+  exited.exit = { exitCode: 1 }
+  assert.throws(() => exited.startSend({ text: 'ls', submit: true }), /The SSH session has ended/)
+  assert.deepEqual(exited.status(), { kind: 'exited', exitCode: 1, signal: null })
+
+  const aborted = manualSession()
+  const stop = new AbortController()
+  stop.abort()
+  assert.throws(() => aborted.session.startSend({ text: 'ls', submit: true, signal: stop.signal }), /The SSH send was aborted before it was written/)
+  assert.equal(aborted.session.active, undefined)
+  assert.deepEqual(aborted.channel.written, [])
+
+  aborted.session.interrupt()
+  assert.deepEqual(aborted.channel.written, ['\x03'])
+})
+
+test('a host whose su is unavailable fails setup without writing the root password or retrying', async (t) => {
+  const host = await startFakeHost({ ...ACCOUNT, suUnavailable: true })
+  t.after(host.close)
+  const config = configFor(t, host.port, ACCOUNT)
+  await assert.rejects(openChannelSession(config, loadEntry(config.hostsFile, 'fake')), (error) => {
+    assert.equal(error.message, 'su is not available on the host')
+    assert.ok(!error.message.includes('root-secret'))
+    return true
+  })
+  assert.deepEqual(host.log.filter(([kind]) => kind === 'exec'), [['exec', 'su - root']])
+  assert.equal(host.log.some(([kind]) => kind === 'su'), false)
+})
+
+test('a refused login shell is reported without a secret', async (t) => {
+  const account = { username: 'root', password: 'login-secret' }
+  const host = await startFakeHost({ ...account, rejectShell: true })
+  t.after(host.close)
+  const config = configFor(t, host.port, account)
+  await assert.rejects(openChannelSession(config, loadEntry(config.hostsFile, 'fake')), (error) => {
+    assert.match(error.message, /^cannot start the login shell on the host \(/)
+    assert.ok(!error.message.includes('login-secret'))
+    return true
+  })
+  assert.deepEqual(host.log.filter(([kind]) => kind === 'shell'), [['shell']])
+})
+
+test('a quiet command that outlives timeoutMs settles as timeout and leaves the session running', async (t) => {
+  const host = await startFakeHost(ACCOUNT)
+  t.after(host.close)
+  const session = await open(t, host.port, ACCOUNT, { timeoutMs: 150, markerIdleMs: 2_000 })
+  const startedAt = Date.now()
+  const result = await session.startSend({ text: 'sleep 5', submit: true }).done
+  assert.equal(result.waitReason, 'timeout')
+  assert.ok(Date.now() - startedAt >= 120)
+  assert.deepEqual(result.sessionStatus, { kind: 'running' })
+  assert.match(result.viewport, /sleep 5/)
+  // The session is still usable after a timeout.
+  assert.deepEqual(session.status(), { kind: 'running' })
+  await session.close('test done')
 })

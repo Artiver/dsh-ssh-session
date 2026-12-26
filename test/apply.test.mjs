@@ -5,7 +5,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply, resolveConfig } from '../index.js'
@@ -22,15 +22,16 @@ function hostTable(aliases) {
  * A plugin context that records what the plugin registers. A `connection` is
  * served only when the test passes one, as in a profile with the Web GUI.
  */
-function harness(t, { connection } = {}) {
+function harness(t, { connection, approval } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'dsh-ssh-session-apply-'))
-  const state = { backends: [], sections: [], warnings: [], effects: [], injections: [] }
+  const state = { backends: [], tools: [], sections: [], warnings: [], effects: [], injections: [] }
   t.after(() => {
     for (const dispose of state.effects.splice(0)) dispose?.()
     rmSync(directory, { recursive: true, force: true })
   })
   const ctx = {
     logger: { warn: (message) => state.warnings.push(message) },
+    get: (service) => (service === 'approval' ? approval : undefined),
     effect: (setup) => {
       const dispose = setup()
       state.effects.push(dispose)
@@ -50,6 +51,19 @@ function harness(t, { connection } = {}) {
         }
       },
     },
+    tools: {
+      register: (tool) => {
+        state.tools.push(tool)
+        return () => {
+          const index = state.tools.indexOf(tool)
+          if (index >= 0) state.tools.splice(index, 1)
+        }
+      },
+    },
+    workingDirectory: {
+      ensure: async () => directory,
+      host: () => undefined,
+    },
     systemPrompt: {
       getSectionOrder: () => 1710,
       section: (definition) => {
@@ -68,6 +82,9 @@ const types = (state) => state.backends.map((backend) => backend.type)
 
 /** @param state - what a harness recorded. @returns the guidance resolved for the next model step. */
 const guidanceNow = (state) => state.sections[0].text()
+
+/** @param state - what a harness recorded. @returns the registered transfer tools. */
+const toolNames = (state) => state.tools.map((tool) => tool.name).sort()
 
 test('the host file is checked on demand, and on a timer only when one is configured', async (t) => {
   assert.equal(resolveConfig({}).hostsRescanMs, 0)
@@ -98,6 +115,7 @@ test('the guidance is registered once and offers a host added after startup at t
   assert.equal(state.sections.length, 1)
   assert.deepEqual(types(state), ['ssh/nas'])
   assert.match(guidanceNow(state), /Configured hosts: "ssh\/nas"\./)
+  assert.match(guidanceNow(state), /file_upload and file_download/)
 
   writeLater(config.hostsFile, hostTable(['nas', 'router']))
   assert.match(guidanceNow(state), /Configured hosts: "ssh\/nas", "ssh\/router"\./)
@@ -170,6 +188,7 @@ test('the host-file editor is served where the Web connection is, and what it wr
     '/api/ssh-session.data.delete',
     '/api/ssh-session.hosts',
     '/api/ssh-session.hosts.template',
+    '/api/ssh-session.hosts.test',
     '/api/ssh-session.hosts.text',
   ])
 
@@ -185,4 +204,70 @@ test('the host-file editor is served where the Web connection is, and what it wr
   // The routes leave with the plugin.
   for (const dispose of web.state.effects.splice(0)) dispose?.()
   assert.equal(routes.size, 0)
+})
+
+test('the transfer tools are registered once and removed with the plugin', (t) => {
+  const { ctx, config, state } = harness(t)
+  apply(ctx, config)
+  assert.deepEqual(toolNames(state), ['file_download', 'file_upload'])
+  // The transfer schemas are plain tool definitions, not host-only helpers.
+  for (const tool of state.tools) {
+    assert.equal(tool.parameters.type, 'object')
+    assert.deepEqual(tool.parameters.required.sort(), ['host', 'localPath', 'remotePath'])
+    assert.equal(typeof tool.output.schema, 'object')
+    assert.equal(typeof tool.output.render, 'function')
+    assert.equal(typeof tool.execute, 'function')
+  }
+  for (const dispose of state.effects.splice(0)) dispose?.()
+  assert.deepEqual(state.tools, [])
+  assert.deepEqual(state.backends, [])
+})
+
+test('with approval always both a session and a transfer ask the approval service', async (t) => {
+  const requests = []
+  const approval = {
+    request: async (request) => {
+      requests.push(request)
+      return 'denied'
+    },
+  }
+  const { ctx, config, state } = harness(t, { approval })
+  writeLater(config.hostsFile, JSON.stringify({ hosts: {
+    nas: { host: '127.0.0.1', port: 1, username: 'ubuntu', password: 'login-secret' },
+  } }))
+  apply(ctx, { ...config, approval: 'always' })
+  // The session backend asks before connecting, naming the alias and the terminal tool.
+  const backend = state.backends.find((candidate) => candidate.type === 'ssh/nas')
+  await assert.rejects(backend.spawn({ owner: { id: 'agent-1' } }), /not approved \(denied\)/)
+  assert.equal(requests[0].agent.id, 'agent-1')
+  assert.equal(requests[0].toolName, 'terminal_open')
+  assert.match(requests[0].reason, /host "nas"/)
+  assert.ok(requests[0].signal instanceof AbortSignal)
+
+  // A transfer asks for its own tool name, after validating the host and local path.
+  const uploadPath = join(config.hostsFile, '..', 'upload.txt')
+  writeFileSync(uploadPath, 'payload')
+  const upload = state.tools.find((tool) => tool.name === 'file_upload')
+  const signal = new AbortController().signal
+  await assert.rejects(upload.execute({ host: 'nas', localPath: 'upload.txt', remotePath: '/tmp/remote.txt' }, {
+    agent: { id: 'agent-1' }, signal,
+  }), /not approved \(denied\)/)
+  assert.equal(requests[1].toolName, 'file_upload')
+  assert.equal(requests[1].agent.id, 'agent-1')
+  assert.match(requests[1].reason, /Upload local file "upload\.txt" to host "nas".*SCP/)
+})
+
+test('with approval always a missing approval service refuses the operation', async (t) => {
+  const { ctx, config, state } = harness(t)
+  writeLater(config.hostsFile, JSON.stringify({ hosts: {
+    nas: { host: '127.0.0.1', port: 1, username: 'ubuntu', password: 'login-secret' },
+  } }))
+  apply(ctx, { ...config, approval: 'always' })
+  const backend = state.backends.find((candidate) => candidate.type === 'ssh/nas')
+  await assert.rejects(backend.spawn({ owner: { id: 'agent-1' } }), /requires approval, but no approval service is available/)
+})
+
+test('the plugin exports the services it waits for', async () => {
+  const module = await import('../index.js')
+  assert.deepEqual([...module.inject].sort(), ['systemPrompt', 'terminals', 'tools', 'workingDirectory'])
 })

@@ -8,7 +8,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { tableProblems } from '../lib/host-editor.js'
+import { tableProblems } from '../lib/web/host-editor.js'
 
 /** The registrations the browser's module loader receives. */
 const registrations = []
@@ -109,7 +109,7 @@ test('applying registers a dictionary for both languages, the editor page and it
   assert.equal(typeof entry.component, 'function')
   // The editor reaches the Host only through the face it is given.
   const face = page.options.inject()
-  assert.deepEqual(Object.keys(face).sort(), ['load', 'save', 'saveText', 'template'])
+  assert.deepEqual(Object.keys(face).sort(), ['load', 'save', 'saveText', 'template', 'test'])
   for (const operation of Object.values(face)) assert.equal(typeof operation, 'function')
   // The plugin's own detail page takes the data cleanup, beside the uninstall control the page draws itself.
   assert.equal(cleanup.options.name, 'plugins.detail.actions')
@@ -133,6 +133,16 @@ test('the template the panel offers is fetched from the Host route', async () =>
     assert.equal(requests[0].route, 'api/ssh-session.hosts.template')
     assert.equal(requests[0].init.method, 'GET')
     assert.equal(requests[0].init.credentials, 'same-origin')
+    // The Test button posts the draft entry to the host-test route with a longer deadline.
+    globalThis.fetch = async (route, init) => {
+      requests.push({ route, init })
+      return Response.json({ output: 'uid=0(root) gid=0(root)' })
+    }
+    assert.deepEqual(await face.test({ entry: VALID }), { ok: true, value: { output: 'uid=0(root) gid=0(root)' } })
+    assert.equal(requests[1].route, 'api/ssh-session.hosts.test')
+    assert.equal(requests[1].init.method, 'POST')
+    assert.equal(requests[1].init.headers['content-type'], 'application/json')
+    assert.equal(requests[1].init.body, JSON.stringify({ entry: VALID }))
   } finally {
     globalThis.fetch = original
   }
@@ -185,8 +195,8 @@ test('the template is written where the system save dialog says, and a cancel wr
 })
 
 test('every rule the Host reports and every field it names has a sentence in both languages', () => {
-  const rules = ['required', 'port', 'account', 'regex', 'alias', 'duplicate', 'rootPassword', 'object']
-  const fields = ['alias', 'host', 'port', 'username', 'password', 'rootUsername', 'rootPassword', 'suPromptPattern', 'entry']
+  const rules = ['required', 'port', 'account', 'regex', 'alias', 'duplicate', 'rootPassword', 'object', 'transfer', 'proxyObject', 'proxyType', 'proxyUsername', 'proxyPassword']
+  const fields = ['alias', 'host', 'port', 'username', 'password', 'rootUsername', 'rootPassword', 'suPromptPattern', 'entry', 'fileTransfer', 'proxy', 'proxyHost', 'proxyPort', 'proxyUsername', 'proxyPassword']
   // The rules are collected from the Host's own check of a table that breaks every rule but the form's own,
   // so a rule the Host spells differently from its sentence cannot slip by.
   const entry = (extra) => ({ host: '10.0.0.5', username: 'u', password: 'p', ...extra })
@@ -196,6 +206,11 @@ test('every rule the Host reports and every field it names has a sentence in bot
     { alias: 'ok', entry: entry({}) },
     { alias: 'missing', entry: { host: '', username: 'u', password: 'p', port: 70000, rootUsername: '1; rm', suPromptPattern: '(' } },
     { alias: 'text', entry: 'not an object' },
+    { alias: 'transfer', entry: entry({ fileTransfer: 'ftp' }) },
+    { alias: 'proxy-object', entry: entry({ proxy: 'socks5://127.0.0.1:1080' }) },
+    { alias: 'proxy-type', entry: entry({ proxy: { type: 'http', host: 'proxy' } }) },
+    { alias: 'proxy-user', entry: entry({ proxy: { host: 'proxy', password: 'secret' } }) },
+    { alias: 'proxy-pass', entry: entry({ proxy: { host: 'proxy', username: 'u', password: 5 } }) },
   ])
   assert.deepEqual([...new Set(broken.map(({ rule }) => rule))].sort(), rules.filter((rule) => rule !== 'rootPassword').sort())
   for (const dictionary of Object.values(dictionaries)) {
@@ -207,6 +222,7 @@ test('every rule the Host reports and every field it names has a sentence in bot
 test('every message the panel can show is a sentence of both languages', async () => {
   const messages = [
     messageOf(noticeOf('saved')), messageOf(noticeOf('copied', { name: 'nas-2' })), messageOf(noticeOf('invalid', { count: 2 })), messageOf(noticeOf('changed')),
+    messageOf(noticeOf('tested', { output: 'uid=0(root)' })), messageOf(noticeOf('testFailed', { detail: 'cannot connect' })),
     messageOf(noticeOf('writeFailed', { detail: 'EPERM' })), messageOf(noticeOf('network')), messageOf(noticeOf('http', { status: 401 })),
     messageOf(noticeOf('saveNotJson')), messageOf(noticeOf('saveNoHosts')), messageOf(noticeOf('confirmReload')), messageOf(noticeOf('unreadable')),
     messageOf(noticeOf('removed', { name: 'nas' })), messageOf(noticeOf('removed', { name: '' })),
@@ -224,8 +240,10 @@ test('every message the panel can show is a sentence of both languages', async (
   assert.deepEqual([...new Set(keys)].sort(), [
     'changed', 'confirmReload', 'copied', 'exportInvalid', 'exportSaveFailed', 'exported', 'http', 'importEmpty', 'importNoHosts', 'importNotJson', 'importNotObject', 'importTooLarge', 'importUnreadable',
     'imported', 'importedReplaced', 'invalid', 'loadFailed', 'network', 'removed', 'removedUntitled', 'saveNoHosts', 'saveNotJson', 'saved',
-    'templateFailed', 'templateSaveFailed', 'templateSaved', 'unreadable', 'writeFailed',
+    'templateFailed', 'templateSaveFailed', 'templateSaved', 'testFailed', 'tested', 'unreadable', 'writeFailed',
   ])
+  assert.deepEqual(messageOf(noticeOf('tested', { output: 'uid=0(root)' })), { key: 'tested', params: { output: 'uid=0(root)' } })
+  assert.deepEqual(messageOf(noticeOf('testFailed', { detail: 'cannot connect' })), { key: 'testFailed', params: { detail: 'cannot connect' } })
   assert.deepEqual(messageOf(noticeOf('invalid', { count: 2 })), { key: 'invalid', params: { n: 2 } })
   assert.deepEqual(messageOf(noticeOf('imported', { count: 2 })), { key: 'imported', params: { n: 2 } })
   assert.deepEqual(messageOf(noticeOf('importedReplaced', { count: 3, replaced: 1 })), { key: 'importedReplaced', params: { n: 3, m: 1 } })
@@ -255,6 +273,7 @@ test('the form keeps an entry as text, and su is on only when the file has both 
   assert.deepEqual(draftOf(ENTRY), {
     original: ENTRY, host: '10.0.0.5', port: '2222', username: 'ubuntu', password: 'login-secret',
     rootUsername: '', rootPassword: 'root-secret', su: true, suPromptPattern: '',
+    fileTransfer: 'scp',
     proxyEnabled: false, proxyHost: '', proxyPort: '', proxyUsername: '', proxyPassword: '',
   })
   // Without a root password the session keeps the login account, exactly as the Host decides it.
@@ -266,6 +285,10 @@ test('the form keeps an entry as text, and su is on only when the file has both 
   assert.equal(draftOf({ ...VALID, password: ' spaced ' }).password, ' spaced ')
   // An entry that is not an object gives an empty form rather than an error.
   assert.equal(draftOf('text').host, '')
+  // The file transfer protocol defaults to scp; an explicit or invalid value is kept for the form and Host to see.
+  assert.equal(draftOf({ ...ENTRY, fileTransfer: 'sftp' }).fileTransfer, 'sftp')
+  assert.equal(draftOf({ ...ENTRY, fileTransfer: 'ftp' }).fileTransfer, 'ftp')
+  assert.equal(draftOf({ ...ENTRY, fileTransfer: undefined }).fileTransfer, 'scp')
 })
 
 test('the entry written back keeps what the form does not edit in place, and leaves blank settings out', () => {
@@ -284,6 +307,12 @@ test('the entry written back keeps what the form does not edit in place, and lea
   assert.equal(entryOf(blankUser).rootPassword, 'root-secret')
   // A port that is not a whole number is sent as typed, for the Host to report.
   assert.equal(entryOf({ ...edited, port: '22.5' }).port, '22.5')
+  // scp is the default and is left out; sftp and any other value are written for the Host to use or refuse.
+  assert.equal(entryOf({ ...draft(ENTRY), fileTransfer: 'scp' }).fileTransfer, undefined)
+  assert.equal(entryOf({ ...draft(ENTRY), fileTransfer: 'sftp' }).fileTransfer, 'sftp')
+  assert.equal(entryOf({ ...draft(ENTRY), fileTransfer: 'ftp' }).fileTransfer, 'ftp')
+  // A key the form does not edit is preserved while the transfer protocol is changed.
+  assert.deepEqual(entryOf({ ...draft({ ...ENTRY, note: 'kept' }), fileTransfer: 'sftp' }), { ...ENTRY, note: 'kept', fileTransfer: 'sftp' })
   assert.deepEqual(payloadOf([draft(VALID), draft(ENTRY, 'nas-2', 'host-1')]), { entries: [{ alias: 'nas', entry: VALID }, { alias: 'nas-2', entry: ENTRY }] })
   // Keys named like members of every object are copied as the file holds them.
   const tricky = draft(JSON.parse('{"host":"h","username":"u","password":"p","constructor":"x","toString":"y","__proto__":{"a":1}}'))
@@ -325,8 +354,10 @@ test('the form carries a SOCKS5 proxy and leaves the connection direct when it i
   assert.equal(malformed.proxyEnabled, true)
   assert.equal(malformed.proxyHost, '')
   // The summary names the hop but never the proxy or its account.
-  assert.equal(summaryOfDraft(loaded, t), 'ubuntu@10.0.0.5:2222 · summaryProxy · summarySu')
-  assert.equal(summaryOfDraft({ ...draft(VALID), proxyEnabled: true }, t), 'root@10.0.0.5 · summaryProxy')
+  assert.equal(summaryOfDraft(loaded, t), 'ubuntu@10.0.0.5:2222 · summaryScp · summaryProxy · summarySu')
+  assert.equal(summaryOfDraft({ ...draft(VALID), proxyEnabled: true }, t), 'root@10.0.0.5 · summaryScp · summaryProxy')
+  assert.equal(summaryOfDraft({ ...draft(VALID), fileTransfer: 'sftp' }, t), 'root@10.0.0.5 · summarySftp')
+  assert.equal(summaryOfDraft({ ...draft(VALID), fileTransfer: 'bogus' }, t), 'root@10.0.0.5')
   // Turning the proxy off also drops the problems of fields that are no longer drawn.
   const shown = showing([{ alias: 'nas', entry: { ...VALID, proxy: { host: '' } } }])
   const wrong = { ...shown, problems: [{ key: 'host-0', field: 'proxyHost', rule: 'required' }, { key: 'host-0', field: 'host', rule: 'required' }] }
@@ -394,7 +425,7 @@ test('what the panel shows follows from the state in every state it can be in', 
     if (view.count) assert.equal(typeof say(view.count), 'string')
   }
   assert.deepEqual(viewOf(states.reading), {
-    status: 'loading', raw: false, busy: false, dirty: false, canTemplate: false, canImport: false, canExport: false, canAdd: false, canCopy: false, canReload: false, canSave: false, canSaveText: false,
+    status: 'loading', raw: false, busy: false, dirty: false, canTemplate: false, canImport: false, canExport: false, canAdd: false, canCopy: false, canTest: false, canReload: false, canSave: false, canSaveText: false,
     file: null, reason: null, loading: { key: 'loading', params: {} }, failure: null, notice: null, undo: false, undoMessage: null, count: null, dirtyMessage: null,
   })
   // Reading again after a failure is possible only once something was shown.
@@ -424,6 +455,12 @@ test('what the panel shows follows from the state in every state it can be in', 
   assert.equal(viewOf(states.raw).canExport, false)
   assert.equal(viewOf(states.busy).canExport, false)
   assert.equal(viewOf(states.failed).canExport, false)
+  // Testing needs a host in the form, and is disabled for raw text or while busy.
+  assert.equal(viewOf(states.loaded).canTest, true)
+  assert.equal(viewOf(states.empty).canTest, true)
+  assert.equal(viewOf(states.raw).canTest, false)
+  assert.equal(viewOf(states.busy).canTest, false)
+  assert.equal(viewOf(states.failed).canTest, false)
   assert.equal(viewOf(states.added).canSave, false)
   const resolved = reduce(states.added, { type: 'edit', key: 'new-0', field: 'rootPassword', value: 'secret' })
   assert.equal(viewOf(resolved).canSave, true)
@@ -517,9 +554,9 @@ test('a host is a card that shows its form only while it is edited', () => {
   assert.equal(expandedOf(loaded, loaded.drafts[0], []), false)
   assert.equal(expandedOf(loaded, loaded.drafts[1], []), false)
   // The line under a closed card's alias says how the session reaches the host.
-  assert.equal(summaryOfDraft(loaded.drafts[0], t), 'root@10.0.0.5')
-  assert.equal(summaryOfDraft(loaded.drafts[1], t), 'ubuntu@10.0.0.5:2222 · summarySu')
-  assert.equal(summaryOfDraft({ ...loaded.drafts[0], host: '', username: '', su: false }, t), 'summaryEmpty')
+  assert.equal(summaryOfDraft(loaded.drafts[0], t), 'root@10.0.0.5 · summaryScp')
+  assert.equal(summaryOfDraft(loaded.drafts[1], t), 'ubuntu@10.0.0.5:2222 · summaryScp · summarySu')
+  assert.equal(summaryOfDraft({ ...loaded.drafts[0], host: '', username: '', su: false, fileTransfer: 'bogus' }, t), 'summaryEmpty')
   // Opening a card shows its form, and closing it hides the form without losing what was typed.
   const opened = reduce(loaded, { type: 'expand', key: 'host-0', open: true })
   assert.equal(expandedOf(opened, opened.drafts[0], []), true)
@@ -803,6 +840,56 @@ test('a Host route is called with the browser credential, and its refusals are t
   } finally {
     globalThis.fetch = original
   }
+})
+
+test('the Test button reports the id line, the failure, or the fields the Host rejected', () => {
+  const loaded = showing([{ alias: 'nas', entry: VALID }, { alias: 'box', entry: ENTRY }])
+  const started = reduce(loaded, { type: 'testStart', key: 'host-0' })
+  assert.equal(started.testing['host-0'], true)
+  assert.equal(started.notice, null)
+  // Only the tested card is marked; starting the other one keeps the first mark.
+  assert.equal(reduce(started, { type: 'testStart', key: 'host-1' }).testing['host-0'], true)
+
+  const passed = reduce(started, { type: 'testDone', key: 'host-0', answer: { ok: true, value: { output: 'uid=0(root) gid=0(root)' } } })
+  assert.deepEqual(passed.testing, {})
+  assert.deepEqual(passed.notice, { code: 'tested', level: 'status', clearOn: 'edit', output: 'uid=0(root) gid=0(root)' })
+  assert.deepEqual(viewOf(passed).notice, {
+    level: 'status', auto: false, confirm: false,
+    message: { key: 'tested', params: { output: 'uid=0(root) gid=0(root)' } },
+  })
+  // The report disappears on the next edit, and a new test clears it as well.
+  assert.equal(reduce(passed, { type: 'edit', key: 'host-0', field: 'host', value: '10.0.0.9' }).notice, null)
+  assert.equal(reduce(passed, { type: 'testStart', key: 'host-0' }).notice, null)
+  // An answer without an output line still reports an empty output rather than failing.
+  assert.equal(reduce(started, { type: 'testDone', key: 'host-0', answer: { ok: true, value: {} } }).notice.output, '')
+
+  const failed = reduce(started, { type: 'testDone', key: 'host-0', answer: { ok: false, code: 'test-failed', detail: 'the host rejected the login account or password' } })
+  assert.deepEqual(failed.testing, {})
+  assert.deepEqual(failed.notice, { code: 'testFailed', level: 'alert', clearOn: 'edit', detail: 'the host rejected the login account or password', status: undefined })
+  assert.deepEqual(viewOf(failed).notice.message, { key: 'testFailed', params: { detail: 'the host rejected the login account or password' } })
+  // A failure without a detail names its code, and the other route refusals keep their own wording.
+  assert.equal(viewOf(reduce(started, { type: 'testDone', key: 'host-0', answer: { ok: false, code: 'network' } })).notice.message.key, 'network')
+  assert.deepEqual(viewOf(reduce(started, { type: 'testDone', key: 'host-0', answer: { ok: false, code: 'http', status: 502 } })).notice.message, { key: 'http', params: { status: 502 } })
+  assert.equal(viewOf(reduce(started, { type: 'testDone', key: 'host-0', answer: { ok: false, code: 'unreadable' } })).notice.message.key, 'unreadable')
+
+  // An invalid draft keeps the Host's problems under the tested card's fields.
+  const invalid = reduce(started, {
+    type: 'testDone',
+    key: 'host-0',
+    answer: { ok: false, code: 'invalid', problems: [{ field: 'host', rule: 'required' }, { field: 'proxyPort', rule: 'port', name: 'nas' }, { not: 'a problem' }] },
+  })
+  assert.deepEqual(invalid.testing, {})
+  assert.deepEqual(invalid.problems, [
+    { key: 'host-0', field: 'host', rule: 'required', name: undefined },
+    { key: 'host-0', field: 'proxyPort', rule: 'port', name: 'nas' },
+  ])
+  assert.equal(invalid.notice.code, 'invalid')
+  assert.equal(invalid.notice.count, 2)
+  // A host removed while its test runs gets no notice; its testing mark is cleared.
+  const removed = reduce(started, { type: 'remove', key: 'host-0' })
+  const late = reduce(removed, { type: 'testDone', key: 'host-0', answer: { ok: true, value: { output: 'uid=0(root)' } } })
+  assert.deepEqual(late.testing, {})
+  assert.equal(late.notice, removed.notice)
 })
 
 test('the data cleanup words the directory, its size and a refusal for the dialog', () => {

@@ -115,3 +115,87 @@ test('the editor draws the failure and stays on the page', () => {
   assert.ok(text.includes('network'))
   assert.ok(text.includes('dsh-ssh-retry'))
 })
+
+/** Find the first element of a drawn tree that matches. @returns the element, or undefined. */
+function find(node, predicate) {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = find(child, predicate)
+      if (found !== undefined) return found
+    }
+    return undefined
+  }
+  if (node === null || typeof node !== 'object') return undefined
+  if (predicate(node)) return node
+  return find(node.props.children, predicate)
+}
+
+test('an open host card draws the transfer choice, the proxy fields and the Test button', () => {
+  state = reduce(INITIAL, {
+    type: 'loaded',
+    snapshot: {
+      ...SNAPSHOT,
+      hosts: [{
+        alias: 'nas',
+        entry: {
+          ...SNAPSHOT.hosts[0].entry,
+          fileTransfer: 'sftp',
+          proxy: { type: 'socks5', host: '127.0.0.1', port: 7890, username: 'proxy-user', password: 'proxy-secret' },
+        },
+      }],
+    },
+  })
+  state = reduce(state, { type: 'expand', key: 'host-0', open: true })
+  const { component, props } = editor()
+  const tree = render(component(props))
+  const text = JSON.stringify(tree)
+  assert.ok(text.includes('fileTransfer'))
+  assert.ok(text.includes('fileTransferSftp'))
+  assert.ok(text.includes('"value":"sftp"'))
+  assert.ok(text.includes('proxyHostPlaceholder'))
+  assert.ok(text.includes('proxyPortPlaceholder'))
+  assert.ok(text.includes('proxyUsername'))
+  assert.ok(text.includes('proxyPassword'))
+  // The card has a Test button in its action row.
+  const buttons = []
+  const collect = (node) => {
+    if (Array.isArray(node)) return node.forEach(collect)
+    if (node === null || typeof node !== 'object') return
+    if (node.type === 'button') buttons.push(node)
+    collect(node.props.children)
+  }
+  collect(tree)
+  assert.ok(buttons.some((button) => button.props.children.includes('test')))
+})
+
+test('the Test button sends the draft entry to the Host and nothing when su has no password yet', async () => {
+  const submitted = []
+  state = reduce(INITIAL, { type: 'loaded', snapshot: SNAPSHOT })
+  state = reduce(state, { type: 'expand', key: 'host-0', open: true })
+  const ctx = context()
+  plugin.apply(ctx)
+  const page = ctx.components.find(({ options }) => options.name === 'main')
+  const props = {
+    t: (key) => key,
+    load: () => new Promise(() => {}),
+    save: () => ({}),
+    saveText: () => ({}),
+    template: () => ({}),
+    test: async (submission) => {
+      submitted.push(submission)
+      return { ok: true, value: { output: 'uid=0(root) gid=0(root)' } }
+    },
+  }
+  const tree = render(page.component(props))
+  const testButton = find(tree, (node) => node.type === 'button' && node.props.children.includes('test'))
+  assert.ok(testButton !== undefined)
+  await testButton.props.onClick()
+  assert.deepEqual(submitted, [{ entry: { host: '10.0.0.5', username: 'ubuntu', password: 'login-secret', rootPassword: 'root-secret' } }])
+
+  // A newly added host asks for su and has no root password yet, so the form refuses it before calling the Host.
+  state = reduce(reduce(INITIAL, { type: 'loaded', snapshot: { ...SNAPSHOT, hosts: [] } }), { type: 'add' })
+  const waiting = render(page.component(props))
+  const newTest = find(waiting, (node) => node.type === 'button' && node.props.children.includes('test'))
+  await newTest.props.onClick()
+  assert.equal(submitted.length, 1)
+})

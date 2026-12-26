@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import net from 'node:net'
-import { ProxyError, loadSocks, openProxyTunnel } from '../lib/proxy.js'
+import { ProxyError, loadSocks, openProxyTunnel } from '../lib/ssh/proxy.js'
 import { ssh2Directory } from './fake-host.mjs'
 import { startFakeSocks } from './fake-socks.mjs'
 

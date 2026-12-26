@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { MARKER_SETUP } from '../lib/ssh2-client.js'
+import { MARKER_SETUP } from '../lib/ssh/client.js'
 
 /** @returns a shell command that runs `bash -n` on a file, or undefined when bash cannot be reached here. */
 function bashSyntaxCheck(file) {
