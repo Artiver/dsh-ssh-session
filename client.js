@@ -6,7 +6,7 @@
  * sidebar, labelled SSH 主机 (SSH hosts), and selects the `main` panel registered
  * under the same id — the entry point the Plugins and Automation tasks rows use.
  * The editor reads and writes the host file through the routes the Host half
- * registers (`lib/host-editor.js`). It also downloads the example host file as a
+ * registers (`lib/web/host-editor.js`). It also downloads the example host file as a
  * template, reads the hosts of a JSON file the person chooses, and exports the
  * hosts it shows as a host file. The rules of a host entry are checked there,
  * because sessions are opened under the same rules; this file keeps the form and
@@ -42,7 +42,7 @@ window.__ModuleLoader__.load({
     /** The name the browser offers an exported host file under; it is the name the Host reads. */
     const EXPORT_FILENAME = 'ssh-hosts.json'
     /** Keys of a host entry the form edits. Any other key of an entry is written back as the file holds it. */
-    const EDITED = ['host', 'port', 'username', 'password', 'rootUsername', 'rootPassword', 'suPromptPattern', 'proxy']
+    const EDITED = ['host', 'port', 'username', 'password', 'rootUsername', 'rootPassword', 'suPromptPattern', 'fileTransfer', 'proxy']
     /** Why a file is shown as text instead of as a form. */
     const RAW_REASONS = { 'not-json': 'notJson', 'no-hosts-record': 'noHostsRecord', 'entry-not-object': 'entryNotObject' }
     /** The package name of this plugin: the detail page the data cleanup belongs to. */
@@ -50,6 +50,10 @@ window.__ModuleLoader__.load({
     /** The Host routes that describe and delete the data directory, in browser-relative form. */
     const DATA_ROUTE = 'api/ssh-session.data'
     const DATA_DELETE_ROUTE = 'api/ssh-session.data.delete'
+    /** The Host route that tests one draft host entry and runs id on it. */
+    const HOSTS_TEST_ROUTE = 'api/ssh-session.hosts.test'
+    /** How long the Test button waits: connect, su and the command each have their own deadline. */
+    const TEST_TIMEOUT_MS = 90_000
 
     const zh = {
       title: 'SSH 主机',
@@ -58,6 +62,10 @@ window.__ModuleLoader__.load({
       file: '主机文件：{path}',
       fileMissing: '文件还不存在，保存时会创建。',
       suNote: '勾选 su 的主机在登录后切换到 root；不勾选时会话以登录账号的身份运行。以 root 登录的主机不需要勾选。',
+      fileTransfer: '文件传输方式',
+      fileTransferScp: 'SCP',
+      fileTransferSftp: 'SFTP',
+      fileTransferNote: 'SCP 通过 SSH exec 在远端运行 scp，不依赖 SFTP 子系统；SFTP 使用 SSH 的 SFTP 子系统。传输使用登录账号，不经过 su。',
       noHosts: '还没有主机。添加一台后，模型就能用 ssh/<别名> 打开它的会话。',
       loading: '正在读取主机文件…',
       loadFailed: '无法读取主机文件（{code}）。',
@@ -74,10 +82,18 @@ window.__ModuleLoader__.load({
       collapseHostUntitled: '收起这台主机',
       untitledHost: '未命名主机',
       summaryEmpty: '还没有填写主机地址',
+      summaryScp: 'SCP 传输',
+      summarySftp: 'SFTP 传输',
       summarySu: '切换到 root',
       copy: '复制',
       copyHost: '复制主机 {name}，新主机的别名带上时间戳',
       copyHostUntitled: '复制这台主机，新主机的别名带上时间戳',
+      test: '测试',
+      testing: '测试中…',
+      testHost: '测试主机 {name} 的连通性',
+      testHostUntitled: '测试这台主机的连通性',
+      tested: '连接成功，id：{output}',
+      testFailed: '连接失败：{detail}',
       copied: '已复制为 {name}，保存后才会写入文件。',
       removed: '已从列表移除主机 {name}，保存后才会改动文件。',
       removedUntitled: '已从列表移除这台主机，保存后才会改动文件。',
@@ -162,6 +178,7 @@ window.__ModuleLoader__.load({
       'field.rootUsername': 'root 账号',
       'field.rootPassword': 'root 密码',
       'field.suPromptPattern': 'su 提示符正则',
+      'field.fileTransfer': '文件传输方式',
       'field.proxy': '代理',
       'field.proxyHost': '代理地址',
       'field.proxyPort': '代理端口',
@@ -172,6 +189,7 @@ window.__ModuleLoader__.load({
       'problem.port': '端口必须是 1 到 65535 的整数。',
       'problem.account': 'root 账号只能使用字母、数字、下划线和连字符，并以字母或下划线开头。',
       'problem.regex': 'su 提示符正则不是有效的正则表达式。',
+      'problem.transfer': '文件传输方式必须是 scp 或 sftp。',
       'problem.alias': '别名只能使用字母、数字、点、下划线和连字符，并以字母或数字开头。',
       'problem.duplicate': '这个别名已被另一台主机使用。',
       'problem.rootPassword': 'root 密码不能为空，请填写，或者取消勾选 su。',
@@ -189,6 +207,10 @@ window.__ModuleLoader__.load({
       file: 'Host file: {path}',
       fileMissing: 'The file does not exist yet. Saving creates it.',
       suNote: 'A host with su checked switches to root after login; without it the session runs as the login account. A host that is logged in to as root does not need it.',
+      fileTransfer: 'File transfer protocol',
+      fileTransferScp: 'SCP',
+      fileTransferSftp: 'SFTP',
+      fileTransferNote: 'SCP runs remote scp over SSH exec and does not need the SFTP subsystem; SFTP uses the SSH SFTP subsystem. Transfers run as the login account, not through su.',
       noHosts: 'No hosts yet. Add one and the model can open a session on it with ssh/<alias>.',
       loading: 'Reading the host file…',
       loadFailed: 'The host file could not be read ({code}).',
@@ -205,10 +227,18 @@ window.__ModuleLoader__.load({
       collapseHostUntitled: 'Collapse this host',
       untitledHost: 'Untitled host',
       summaryEmpty: 'No address yet',
+      summaryScp: 'SCP transfer',
+      summarySftp: 'SFTP transfer',
       summarySu: 'su to root',
       copy: 'Copy',
       copyHost: 'Copy host {name}; the copy gets a time stamp in its alias',
       copyHostUntitled: 'Copy this host; the copy gets a time stamp in its alias',
+      test: 'Test',
+      testing: 'Testing…',
+      testHost: 'Test the connection to host {name}',
+      testHostUntitled: 'Test the connection to this host',
+      tested: 'Connected; id: {output}',
+      testFailed: 'Connection failed: {detail}',
       copied: 'Copied as {name}. It is written to the file when you save.',
       removed: 'Removed host {name} from the list. The file changes only when you save.',
       removedUntitled: 'Removed this host from the list. The file changes only when you save.',
@@ -293,6 +323,7 @@ window.__ModuleLoader__.load({
       'field.rootUsername': 'Root user',
       'field.rootPassword': 'Root password',
       'field.suPromptPattern': 'su prompt pattern',
+      'field.fileTransfer': 'File transfer protocol',
       'field.proxy': 'Proxy',
       'field.proxyHost': 'Proxy host',
       'field.proxyPort': 'Proxy port',
@@ -303,6 +334,7 @@ window.__ModuleLoader__.load({
       'problem.port': 'Port must be an integer from 1 to 65535.',
       'problem.account': 'A root user may use letters, digits, "_" and "-", and starts with a letter or "_".',
       'problem.regex': 'The su prompt pattern is not a valid regular expression.',
+      'problem.transfer': 'The file transfer protocol must be scp or sftp.',
       'problem.alias': 'An alias may use letters, digits, ".", "_" and "-", and starts with a letter or digit.',
       'problem.duplicate': 'Another host uses this alias.',
       'problem.rootPassword': 'Enter the root password, or turn su off.',
@@ -381,6 +413,7 @@ window.__ModuleLoader__.load({
 .dsh-ssh-check{display:flex;flex:1 1 auto;align-items:center;gap:8px;width:fit-content;font-size:13px;line-height:20px;cursor:pointer}
 .dsh-ssh-check input{flex:none;width:16px;height:16px;margin:0;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}
 .dsh-ssh-check input:disabled{cursor:default}
+.dsh-ssh-choices{display:flex;flex-wrap:wrap;align-items:center;gap:16px}
 @container (max-width:479px){.dsh-ssh-grid{grid-template-columns:minmax(0,1fr)}.dsh-ssh-hostHead,.dsh-ssh-cardHead{flex-wrap:wrap}.dsh-ssh-hostActions,.dsh-ssh-cardHead .dsh-ssh-hostActions{margin-top:0;margin-left:auto}}
 ${BUTTON_CSS}
 .dsh-ssh-button[data-variant='primary']{border-color:transparent;background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary));color:var(--dsw-alias-label-primary-foreground,#fff)}
@@ -431,6 +464,8 @@ ${BUTTON_CSS}
         // user is the default or given.
         su: (entry.rootUsername === undefined || rootUsername.trim() !== '') && rootPassword.trim() !== '',
         suPromptPattern: text('suPromptPattern'),
+        // scp is the default when the file leaves the setting out.
+        fileTransfer: entry.fileTransfer === undefined ? 'scp' : text('fileTransfer'),
         // A proxy written as anything but an object is still shown, so the problem is not hidden behind a closed card.
         proxyEnabled: entry.proxy !== undefined,
         proxyHost: proxyText('host'),
@@ -494,6 +529,8 @@ ${BUTTON_CSS}
         values.rootPassword = draft.rootPassword
       }
       if (pattern !== '') values.suPromptPattern = draft.suPromptPattern
+      // scp is the default and is left out of the file; any other value is written for the Host to check.
+      if (draft.fileTransfer !== 'scp') values.fileTransfer = draft.fileTransfer
       if (draft.proxyEnabled) {
         // The proxy is written even while its address is blank: the Host then reports the field
         // instead of the form silently saving a direct connection.
@@ -629,6 +666,8 @@ ${BUTTON_CSS}
       const port = draft.port.trim()
       const address = host === '' ? '' : `${user === '' ? '' : `${user}@`}${host}${port === '' ? '' : `:${port}`}`
       const parts = [address]
+      if (draft.fileTransfer === 'scp') parts.push(t('summaryScp'))
+      else if (draft.fileTransfer === 'sftp') parts.push(t('summarySftp'))
       if (draft.proxyEnabled) parts.push(t('summaryProxy'))
       if (draft.su) parts.push(t('summarySu'))
       return parts.filter((part) => part !== '').join(' · ') || t('summaryEmpty')
@@ -678,6 +717,8 @@ ${BUTTON_CSS}
     const MESSAGES = {
       saved: { key: 'saved', params: () => ({}), notice: { level: 'status', auto: true, clearOn: 'edit' } },
       copied: { key: 'copied', params: (message) => ({ name: message.name ?? '' }), notice: { level: 'status', auto: true, clearOn: 'edit' } },
+      tested: { key: 'tested', params: (message) => ({ output: message.output ?? '' }), notice: { level: 'status', clearOn: 'edit' } },
+      testFailed: { key: 'testFailed', params: (message) => ({ detail: message.detail ?? '' }), notice: { level: 'alert', clearOn: 'edit' } },
       changed: { key: 'changed', params: () => ({}), notice: { level: 'alert', clearOn: 'action' } },
       invalid: { key: 'invalid', params: (message) => ({ n: message.count }), notice: { level: 'alert', auto: true, clearOn: 'edit' } },
       removed: { key: (message) => (message.name === '' ? 'removedUntitled' : 'removed'), params: (message) => ({ name: message.name }), notice: { level: 'status', clearOn: 'action' } },
@@ -725,7 +766,7 @@ ${BUTTON_CSS}
     const noticeOf = (code, extra = {}) => ({ code, ...(MESSAGES[code]?.notice ?? {}), ...extra })
 
     /** The state the editor starts from, and returns to while it reads the file. */
-    const INITIAL = { status: 'loading', snapshot: null, drafts: [], baseline: '', problems: [], rawText: '', notice: null, busy: false, fresh: 0, shown: {}, editing: {}, removed: null, focus: null, serial: 0 }
+    const INITIAL = { status: 'loading', snapshot: null, drafts: [], baseline: '', problems: [], rawText: '', notice: null, busy: false, fresh: 0, shown: {}, editing: {}, testing: {}, removed: null, focus: null, serial: 0 }
 
     /**
      * The state that asks for the focus to be on one control of the page, the
@@ -923,6 +964,40 @@ ${BUTTON_CSS}
         case 'askReload': return state.status !== 'ready' ? state : focusOn({ ...state, notice: noticeOf('confirmReload') }, 'dsh-ssh-keep')
         // The question was answered with "keep editing": the focus returns to the control that asked.
         case 'resume': return focusOn({ ...state, notice: null }, 'dsh-ssh-reload')
+        case 'testStart': return { ...state, testing: { ...state.testing, [action.key]: true }, notice: null }
+        case 'testDone': {
+          const testing = { ...state.testing }
+          delete testing[action.key]
+          // A host removed while its test ran has no card left to report to.
+          if (!state.drafts.some((draft) => draft.key === action.key)) return { ...state, testing }
+          const answer = action.answer
+          if (answer.ok) {
+            const output = typeof answer.value?.output === 'string' ? answer.value.output : ''
+            return { ...state, testing, notice: noticeOf('tested', { output }) }
+          }
+          // An invalid entry keeps its problems under the fields the Host named, like a refused save.
+          const invalid = answer.code === 'invalid' && Array.isArray(answer.problems)
+            ? answer.problems.filter((problem) => isRecord(problem) && typeof problem.field === 'string' && typeof problem.rule === 'string')
+              .map((problem) => ({ key: action.key, field: problem.field, rule: problem.rule, name: typeof problem.name === 'string' ? problem.name : undefined }))
+            : []
+          if (invalid.length > 0) {
+            return {
+              ...state,
+              testing,
+              problems: [...state.problems.filter((problem) => problem.key !== action.key), ...invalid],
+              notice: noticeOf('invalid', { count: invalid.length }),
+            }
+          }
+          const code = { 'test-failed': 'testFailed', network: 'network', unreadable: 'unreadable', http: 'http' }[answer.code] ?? 'testFailed'
+          return {
+            ...state,
+            testing,
+            notice: noticeOf(code, {
+              detail: typeof answer.detail === 'string' && answer.detail !== '' ? answer.detail : String(answer.code ?? ''),
+              status: typeof answer.status === 'number' ? answer.status : undefined,
+            }),
+          }
+        }
         case 'busy': return { ...state, busy: action.busy, notice: action.busy ? null : state.notice }
         case 'saved': return loaded(action.snapshot, noticeOf('saved'))
         case 'refused': return refused(state, action.answer)
@@ -956,6 +1031,7 @@ ${BUTTON_CSS}
         canExport: ready && !raw && !busy && drafts.length > 0,
         canAdd: ready && !raw && !busy,
         canCopy: ready && !raw && !busy,
+        canTest: ready && !raw && !busy,
         canReload: ready && !busy,
         canSave: ready && !raw && dirty && !busy && localProblems.length === 0,
         canSaveText: ready && raw && dirty && !busy && typeof snapshot.text === 'string',
@@ -977,9 +1053,10 @@ ${BUTTON_CSS}
      * Call one Host route with the browser's own credential.
      * @param route - browser-relative path of the route.
      * @param body - the JSON body to post; omit it to read.
+     * @param timeoutMs - how long to wait before giving up, the editor's default unless given.
      * @returns `{ ok: true, value }` with the route's answer, or `{ ok: false, code }` with what went wrong.
      */
-    async function call(route, body) {
+    async function call(route, body, timeoutMs = CALL_TIMEOUT_MS) {
       let response
       try {
         response = await fetch(route, {
@@ -987,7 +1064,7 @@ ${BUTTON_CSS}
           credentials: 'same-origin',
           headers: { accept: 'application/json', ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-          signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+          signal: AbortSignal.timeout(timeoutMs),
         })
       } catch {
         return { ok: false, code: 'network' }
@@ -1301,10 +1378,10 @@ ${BUTTON_CSS}
 
     /**
      * One host of the list: a card that shows its form only while it is edited.
-     * @param props - `draft`, `cardProblems`, `expanded`, `view`, `t`, `update`, `shown`, `busy`.
+     * @param props - `draft`, `cardProblems`, `expanded`, `view`, `t`, `update`, `shown`, `busy`, `testing`, `onTest`.
      * @returns the card.
      */
-    function HostCard({ draft, cardProblems, expanded, view, t, update, shown, busy }) {
+    function HostCard({ draft, cardProblems, expanded, view, t, update, shown, busy, testing, onTest }) {
       const aliasId = idOf(draft.key, 'alias')
       const name = draft.alias.trim()
       const problemIn = (field) => cardProblems.find((problem) => problem.field === field) ?? null
@@ -1312,14 +1389,35 @@ ${BUTTON_CSS}
       const hasProblems = cardProblems.length > 0
       const entryProblem = problemIn('entry')
       const proxyProblem = problemIn('proxy')
+      const transferProblem = problemIn('fileTransfer')
+      const transferLabelId = `${idOf(draft.key, 'fileTransfer')}-label`
       // A problem in a root field is shown beside the su box while su is off and the field is not drawn.
       const hiddenRoot = draft.su ? [] : cardProblems.filter((problem) => problem.field === 'rootPassword' || problem.field === 'rootUsername')
       const input = (field, options) => h(FieldInput, { draft, field, options, t, update, shown, busy, problem: problemIn(field) })
+      const transferChoice = (mode) => h('label', { key: mode, className: 'dsh-ssh-check' },
+        h('input', {
+          id: mode === 'scp' ? idOf(draft.key, 'fileTransfer') : `${idOf(draft.key, 'fileTransfer')}-${mode}`,
+          type: 'radio',
+          name: `${idOf(draft.key, 'fileTransfer')}-group`,
+          value: mode,
+          checked: draft.fileTransfer === mode,
+          'aria-describedby': transferProblem ? problemIdOf(draft.key, 'fileTransfer') : undefined,
+          'aria-invalid': transferProblem ? 'true' : undefined,
+          disabled: busy,
+          onChange: () => update({ type: 'edit', key: draft.key, field: 'fileTransfer', value: mode }),
+        }),
+        t(mode === 'scp' ? 'fileTransferScp' : 'fileTransferSftp'))
       const copyButton = h(Button, {
         disabled: !view.canCopy,
         label: name !== '' ? t('copyHost', { name }) : t('copyHostUntitled'),
         onClick: () => update({ type: 'copy', key: draft.key, now: Date.now() }),
       }, t('copy'))
+      const testButton = h(Button, {
+        id: idOf(draft.key, 'test'),
+        disabled: !view.canTest || testing === true,
+        label: name !== '' ? t('testHost', { name }) : t('testHostUntitled'),
+        onClick: () => onTest(draft),
+      }, testing === true ? t('testing') : t('test'))
       const removeButton = h(Button, {
         variant: 'danger',
         disabled: busy,
@@ -1340,6 +1438,7 @@ ${BUTTON_CSS}
                 label: name !== '' ? t('editHost', { name }) : t('editHostUntitled'),
                 onClick: () => update({ type: 'expand', key: draft.key, open: true }),
               }, t('edit')),
+              testButton,
               copyButton,
               removeButton)))
       }
@@ -1353,6 +1452,7 @@ ${BUTTON_CSS}
                 label: name !== '' ? t('collapseHost', { name }) : t('collapseHostUntitled'),
                 onClick: () => update({ type: 'expand', key: draft.key, open: false }),
               }, t('collapse')),
+              testButton,
               copyButton,
               removeButton)),
           entryProblem ? h('p', { className: 'dsh-ssh-problem' }, textOfProblem(t, entryProblem)) : null,
@@ -1364,6 +1464,18 @@ ${BUTTON_CSS}
           h('div', { className: 'dsh-ssh-grid' },
             input('username', { required: true }),
             input('password', { required: true, secret: true })),
+          // The protocol used when the model uploads or downloads files on this host.
+          h('div', {
+            key: 'file-transfer',
+            className: 'dsh-ssh-field',
+            role: 'radiogroup',
+            'aria-labelledby': transferLabelId,
+            'aria-describedby': transferProblem ? problemIdOf(draft.key, 'fileTransfer') : undefined,
+          },
+          h('span', { id: transferLabelId, className: 'dsh-ssh-label' }, t('fileTransfer')),
+          h('div', { className: 'dsh-ssh-choices' }, transferChoice('scp'), transferChoice('sftp'))),
+          h('p', { key: 'file-transfer-note', className: 'dsh-ssh-note' }, t('fileTransferNote')),
+          transferProblem ? h('p', { key: 'file-transfer-problem', id: problemIdOf(draft.key, 'fileTransfer'), className: 'dsh-ssh-problem' }, textOfProblem(t, transferProblem)) : null,
           // The hop between this Host and the SSH server. The proxy is optional and independent of su.
           h('label', { className: 'dsh-ssh-check' },
             h('input', {
@@ -1471,9 +1583,9 @@ ${BUTTON_CSS}
     }
 
     /** The editor page: the form, or the file as text when the form cannot show it. */
-    function HostsEditor({ t, load, save, saveText, template }) {
+    function HostsEditor({ t, load, save, saveText, template, test }) {
       const [state, update] = useReducer(reduce, INITIAL)
-      const { status, snapshot, drafts, problems, rawText, busy, shown } = state
+      const { status, snapshot, drafts, problems, rawText, busy, shown, testing } = state
       const local = localProblemsOf(drafts)
       const view = viewOf(state, local)
       const say = (message) => (message === null || message === undefined ? '' : t(message.key, message.params))
@@ -1616,6 +1728,22 @@ ${BUTTON_CSS}
         }
         update({ type: 'import', entries: result.entries })
       }
+      /**
+       * Test one draft host: check the form's own rules, ask the Host to open
+       * the session and run id, then report what it answered.
+       * @param draft - the host as the form holds it.
+       */
+      const testDraft = async (draft) => {
+        // The Host cannot see a checked su box whose password is blank; test it like saving refuses it.
+        const local = localProblemsOf([draft])
+        if (local.length > 0) {
+          update({ type: 'testDone', key: draft.key, answer: { ok: false, code: 'invalid', problems: local } })
+          return
+        }
+        update({ type: 'testStart', key: draft.key })
+        const answer = await test({ entry: entryOf(draft) }).catch(() => ({ ok: false, code: 'network' }))
+        update({ type: 'testDone', key: draft.key, answer })
+      }
 
       /** The problems of each host, keyed once, so a card does not rescan the whole list for every field. */
       const byKey = problemsByKey(problems, local)
@@ -1641,6 +1769,8 @@ ${BUTTON_CSS}
               update,
               shown,
               busy,
+              testing: testing[draft.key] === true,
+              onTest: testDraft,
             }))))
       }
 
@@ -1736,6 +1866,7 @@ ${BUTTON_CSS}
           save: (submission) => call(HOSTS_ROUTE, submission),
           saveText: (submission) => call(HOSTS_TEXT_ROUTE, submission),
           template: () => call(HOSTS_TEMPLATE_ROUTE),
+          test: (submission) => call(HOSTS_TEST_ROUTE, submission, TEST_TIMEOUT_MS),
         }
         // The editor is a global panel: the sidebar entry below selects this exact key in the central column.
         ctx.effect(() => ctx.slots.inject('main', () => ctx.slots.register({

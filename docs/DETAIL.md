@@ -1,24 +1,27 @@
 # SSH sessions
 
-Persistent root shells on the hosts you configure, driven by the agent through the `terminal_*` tools. The DSH Host process holds each session itself, so it also works in a confined sandbox mode; a host may connect through a SOCKS5 proxy.
+Persistent root shells on the hosts you configure, driven by the agent through the `terminal_*` tools, plus single-file uploads and downloads over the classic SCP protocol or SFTP, selected per host. The DSH Host process holds each session and transfer itself, so it also works in a confined sandbox mode; a host may connect through a SOCKS5 proxy.
 
 ## What it does
 
 - `terminal_open` with type `ssh/<alias>` opens a session on that host. The session logs in with the configured account and switches to root with `su`; without a `rootPassword` it uses the login shell of that account instead.
 - A host may use a SOCKS5 proxy: the CONNECT tunnel is opened first and the SSH handshake runs over it, with the same host-key check and `su` step.
+- `file_upload` and `file_download` move one regular file between the session workspace and a configured host, using the protocol in the host entry's `fileTransfer` setting (`scp` by default, or `sftp`). SCP runs remote `scp -f` / `scp -t -d` over an SSH `exec` channel; SFTP uses the SSH SFTP subsystem. Local paths are confined to the session workspace, existing targets are not replaced unless `overwrite: true`, and transfers run as the SSH login account rather than through `su`.
 - The session keeps its working directory, environment variables and running processes across tool calls.
 - No local terminal is opened. Connection details and passwords are read from a local host file; the agent sees the alias only.
+- The **Test** button on a host card opens the same SSH session with the settings currently in the form (including unsaved changes), runs `id` and returns its output; a failure reports why without showing a password.
 - Uninstalling does not delete the data directory. **Delete data…**, before **Uninstall** on the plugin's page, asks for confirmation and then deletes the host configuration and known-host fingerprints in `$DSH_HOME/dsh-ssh-session`.
 
 ## Setup
 
-Install the package, then open **SSH hosts** in the sidebar and add one entry per host; the editor checks every entry and creates `$DSH_HOME/dsh-ssh-session/ssh-hosts.json` when it does not exist yet. `port` defaults to 22 and `rootUsername` to `root`; `su` runs only when both `rootUsername` and `rootPassword` have a value, so a host that is logged in to as root needs `username` and `password` only. An optional `proxy` object reaches the host through SOCKS5 CONNECT (type `socks5`, port 1080 by default, no authentication when both credentials are omitted).
+Install the package, then open **SSH hosts** in the sidebar and add one entry per host; the editor checks every entry and creates `$DSH_HOME/dsh-ssh-session/ssh-hosts.json` when it does not exist yet. `port` defaults to 22, `rootUsername` to `root`, and `fileTransfer` to `scp` (the form offers `SCP` or `SFTP`); `su` runs only when both `rootUsername` and `rootPassword` have a value, so a host that is logged in to as root needs `username` and `password` only. An optional `proxy` object reaches the host through SOCKS5 CONNECT (type `socks5`, port 1080 by default, no authentication when both credentials are omitted).
 
 The [README](../README.md#主机文件) has the complete host-file format, the proxy fields, the configuration table, the editor walkthrough and the uninstall steps.
 
 ## Limits
 
 - Only configured hosts can be opened.
+- File transfer handles one regular file at a time and runs as the login account, not root. With `scp`, the host needs a remote `scp` that accepts the OpenSSH `-f`/`-t`/`-d` options; with `sftp`, the SSH SFTP subsystem must be enabled. Uploads cannot be atomically replaced on the remote side under either protocol: an interrupted upload may leave a partial file, and the `overwrite: false` existence probe races with the write. Remote file names containing CR/LF are unsupported. Local files are limited to the session workspace, and there is no browser upload/download interface.
 - Every command in a session runs as root on the host without further approval. Set `approval: always` to approve each session before it opens.
 - A host without a `rootPassword` skips `su`, and the plugin does not check whether the login account is root. Such a session runs as the login account, so leave out `rootPassword` only for the root account or an account with UID 0.
 - The DSH Host process makes the SSH connection, outside the session's local sandbox. Whatever the remote shell prints, including its prompt, is visible to the agent.

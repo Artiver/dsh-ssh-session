@@ -1,5 +1,5 @@
 {
-  "_comment": "Copy this file to ssh-hosts.json in the plugin's data directory ($DSH_HOME/dsh-ssh-session/, which is ~/.dsh/dsh-ssh-session/ unless DSH_HOME is set) or point the plugin's hostsFile setting at it, and fill in your hosts. Only the alias is ever shown to the model. su runs only when rootUsername and rootPassword both have a value; an entry that leaves them out, like vps below, opens the login shell of its own account. A host with a proxy object is reached through that SOCKS5 proxy; type may be omitted because only socks5 is supported, port defaults to 1080, and leaving out both username and password means no authentication.",
+  "_comment": "Copy this file to ssh-hosts.json in the plugin's data directory ($DSH_HOME/dsh-ssh-session/, which is ~/.dsh/dsh-ssh-session/ unless DSH_HOME is set) or point the plugin's hostsFile setting at it, and fill in your hosts. Only the alias is ever shown to the model. fileTransfer selects the file transfer protocol: scp (the default when omitted) runs remote scp over SSH exec, and sftp uses the SSH SFTP subsystem. su runs only when rootUsername and rootPassword both have a value; an entry that leaves them out, like vps below, opens the login shell of its own account. A host with a proxy object is reached through that SOCKS5 proxy; type may be omitted because only socks5 is supported, port defaults to 1080, and leaving out both username and password means no authentication.",
   "hosts": {
     "router": {
       "host": "192.168.1.1",
@@ -15,7 +15,8 @@
       "username": "ubuntu",
       "password": "replace-with-the-login-password",
       "rootUsername": "root",
-      "rootPassword": "replace-with-the-root-password"
+      "rootPassword": "replace-with-the-root-password",
+      "fileTransfer": "sftp"
     },
     "vps": {
       "host": "10.0.113.10",

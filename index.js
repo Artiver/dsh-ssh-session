@@ -22,20 +22,22 @@
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { SshBackend } from './lib/backend.js'
-import { registerDataRoutes } from './lib/data-cleanup.js'
-import { registerHostRoutes } from './lib/host-editor.js'
+import { SshBackend } from './lib/ssh/backend.js'
+import { registerDataRoutes } from './lib/web/data-cleanup.js'
+import { registerHostRoutes } from './lib/web/host-editor.js'
 import { aliasReader } from './lib/hosts.js'
 import { dataDirectory, expandHome } from './lib/paths.js'
+import { createTransferTools } from './lib/transfer/tools.js'
 
 /** Cordis plugin name. */
 export const name = 'ssh-session'
-/** The terminal registry that receives the backends and the prompt sections that carry the guidance. */
-export const inject = ['terminals', 'systemPrompt']
+/** The terminal registry that receives the backends, the tool registry, the workspace service, and the prompt sections. */
+export const inject = ['terminals', 'systemPrompt', 'tools', 'workingDirectory']
 
 const POSITIVE_INTEGERS = [
   'hostsRescanMs', 'connectTimeoutMs', 'suPromptTimeoutMs',
   'promptTailGraceMs', 'idleSilenceMs', 'markerIdleMs', 'timeoutMs', 'maxReadBytes', 'cols', 'rows', 'scrollbackLines', 'scrollbackMaxBytes',
+  'transferTimeoutMs',
 ]
 
 /**
@@ -72,6 +74,7 @@ export function resolveConfig(raw = {}, { env = process.env, home = homedir() } 
     maxReadBytes: 262_144,
     scrollbackLines: 2_000,
     scrollbackMaxBytes: 1_048_576,
+    transferTimeoutMs: 600_000,
     promptMarker: true,
     ...raw,
   }
@@ -104,6 +107,7 @@ function guidance(aliases) {
     + 'and never type a password into a session. '
     + 'Commands in an SSH session run as root on the remote host without further approval. '
     + 'Use an SSH session for remote work that needs shell state or interactive input. '
+    + 'File transfers use the same host aliases with file_upload and file_download, through each host\'s configured file transfer protocol (SCP or SFTP); local paths are relative to the session workspace and must stay inside it. '
     + 'The cwd argument does not apply to SSH sessions. An inferred_idle or timeout result does not prove the foreground command exited.'
 }
 
@@ -113,15 +117,16 @@ function guidance(aliases) {
  * @param agent - session owner.
  * @param reason - what the person approves.
  * @param signal - cancellation of the unpublished spawn.
+ * @param toolName - the tool whose action is being approved.
  * @throws Error when no approval service is composed or the answer is not a grant.
  */
-async function requestApproval(ctx, agent, reason, signal) {
+async function requestApproval(ctx, agent, reason, signal, toolName = 'terminal_open') {
   const approval = ctx.get('approval')
   if (approval === undefined) {
-    throw new Error('Opening an SSH session requires approval, but no approval service is available; set approval to "never" for unattended use')
+    throw new Error('This SSH operation requires approval, but no approval service is available; set approval to "never" for unattended use')
   }
-  const outcome = await approval.request({ agent, toolName: 'terminal_open', reason, signal })
-  if (outcome !== 'allowed-once') throw new Error(`The request to open the SSH session was not approved (${outcome})`)
+  const outcome = await approval.request({ agent, toolName, reason, signal })
+  if (outcome !== 'allowed-once') throw new Error(`The SSH operation was not approved (${outcome})`)
 }
 
 /**
@@ -153,7 +158,16 @@ export function apply(ctx, raw = {}) {
       live.add(session)
       session.closed?.then(() => live.delete(session))
     },
-    ...config.approval === 'always' ? { approve: (agent, reason, signal) => requestApproval(ctx, agent, reason, signal) } : {},
+    ...config.approval === 'always'
+      ? { approve: (agent, reason, signal, toolName) => requestApproval(ctx, agent, reason, signal, toolName) }
+      : {},
+  }
+  for (const tool of createTransferTools({
+    config,
+    workingDirectory: ctx.workingDirectory,
+    approve: services.approve,
+  })) {
+    ctx.effect(() => ctx.tools.register(tool), `ssh-session.tool(${tool.name})`)
   }
   const backends = new Map()
   const currentAliases = aliasReader()

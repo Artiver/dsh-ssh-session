@@ -1,24 +1,27 @@
 # SSH 会话
 
-在你配置的主机上打开持久的 root shell，由智能体通过 `terminal_*` 工具操作。会话由 DSH 的 Host 进程直接持有，在受限的沙箱模式下也能使用；主机可以经过 SOCKS5 代理连接。
+在你配置的主机上打开持久的 root shell，由智能体通过 `terminal_*` 工具操作；也可以按主机选择经典 SCP 或 SFTP 上传、下载单个文件。会话和传输由 DSH 的 Host 进程直接持有，在受限的沙箱模式下也能使用；主机可以经过 SOCKS5 代理连接。
 
 ## 功能
 
 - 以类型 `ssh/<别名>` 调用 `terminal_open`，即可在该主机上打开会话。会话用配置的账号登录，并通过 `su` 切换到 root；没有配置 `rootPassword` 时不执行 `su`，直接使用登录账号的 shell。
 - 主机可以配置 SOCKS5 代理：连接先经过代理的 CONNECT 隧道，再完成 SSH 握手；主机指纹校验和 `su` 都不变。
+- `file_upload` 和 `file_download` 在会话工作目录与已配置主机之间传输单个普通文件，协议由主机条目的 `fileTransfer` 决定（`scp` 为默认，或 `sftp`）。SCP 通过 SSH `exec` 通道运行远端 `scp -f` / `scp -t -d`；SFTP 使用 SSH 的 SFTP 子系统。本机路径限制在会话工作目录内，默认不覆盖已有目标，`overwrite: true` 才替换。传输使用 SSH 登录账号，不经过 `su`。
 - 会话的工作目录、环境变量和运行中的进程在多次工具调用之间保持。
 - 不打开本地终端。连接信息和密码从本地主机文件读取，智能体只能看到别名。
+- 主机卡片上的 **测试** 按钮会用当前填写的设置（包括未保存的修改）建立一次同样的 SSH 会话，执行 `id` 并返回结果；失败时显示不含密码的原因。
 - 卸载不会删除数据目录。插件详情页里 **卸载** 前面的 **删除数据** 会先确认，再删除 `$DSH_HOME/dsh-ssh-session` 里的主机配置和已知主机指纹。
 
 ## 设置
 
-安装插件后，打开侧边栏里的 **SSH 主机**，为每台主机添加一个条目；面板会检查每个条目，主机文件 `$DSH_HOME/dsh-ssh-session/ssh-hosts.json` 不存在时会在保存时创建。`port` 默认为 22，`rootUsername` 默认为 `root`；`rootUsername` 和 `rootPassword` 都有值时才执行 `su`，因此以 root 直接登录的主机只需填写 `username` 和 `password`。需要经过代理时，在条目里加一个 `proxy` 对象，通过 SOCKS5 CONNECT 连接（类型为 `socks5`，端口默认 1080，账号和密码都省略时不认证）。
+安装插件后，打开侧边栏里的 **SSH 主机**，为每台主机添加一个条目；面板会检查每个条目，主机文件 `$DSH_HOME/dsh-ssh-session/ssh-hosts.json` 不存在时会在保存时创建。`port` 默认为 22，`rootUsername` 默认为 `root`，`fileTransfer` 默认为 `scp`（在表单里二选一 `SCP` 或 `SFTP`）；`rootUsername` 和 `rootPassword` 都有值时才执行 `su`，因此以 root 直接登录的主机只需填写 `username` 和 `password`。需要经过代理时，在条目里加一个 `proxy` 对象，通过 SOCKS5 CONNECT 连接（类型为 `socks5`，端口默认 1080，账号和密码都省略时不认证）。
 
 主机文件的完整格式、代理字段、配置项、面板的逐项说明和卸载步骤见 [README](../README.md#主机文件)。
 
 ## 限制
 
 - 只能打开已配置的主机。
+- 文件传输只支持单个普通文件，使用登录账号而非 root。选 `scp` 时远端需要允许执行兼容 OpenSSH 选项的 `scp`；选 `sftp` 时需要启用 SSH 的 SFTP 子系统。两种协议的上传都无法在远端原子替换，中断可能留下部分写入的文件；`overwrite: false` 的远端存在性探测存在竞态；远端文件名不支持 CR/LF。本机文件限制在会话工作目录内，没有浏览器上传/下载界面。
 - 会话中的每条命令都以 root 身份在主机上执行，不再逐条审批。设置 `approval: always` 可让每个会话在打开前先获得批准。
 - 没有配置 `rootPassword` 的主机不执行 `su`，插件也不检查登录账号是否为 root。这样的会话以登录账号的身份运行，所以请只对 root 账号或 UID 为 0 的账号省略 `rootPassword`。
 - SSH 连接由 DSH 的 Host 进程发起，不经过会话的本地沙箱。远端 shell 打印的内容（包括提示符）对智能体可见。
