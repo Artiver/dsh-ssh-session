@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import { Duplex } from 'node:stream'
 import { EventEmitter } from 'node:events'
 import { parseRemotePath } from '../lib/transfer/path.js'
+import { sanitizeRemoteText } from '../lib/transfer/text.js'
 import { quotePosix, scpSinkCommand, scpSourceCommand } from '../lib/scp/command.js'
 import {
   ScpChannel, ScpProtocolError, ScpRemoteError, formatFileRecord, parseFileRecord,
@@ -238,7 +239,8 @@ test('writing handles backpressure, stream errors, closed streams and cancellati
   const stream = new ScriptedStream()
   const channel = new ScpChannel(stream)
   await channel.ack()
-  await channel.sendError('line one\nline two\u001b[31m!\u001b[0m')
+  // The error line a remote scp writes: 0x01, the sanitized text, a newline.
+  await channel.write(Buffer.from(`\x01${sanitizeRemoteText('line one\nline two\u001b[31m!\u001b[0m').replaceAll('\n', ' ')}\n`))
   await channel.sendFileRecord({ mode: 0o644, size: 2, filename: 'a.txt' })
   await channel.write('', undefined)
   assert.deepEqual(stream.writes.map((buffer) => buffer.toString('latin1')), ['\0', '\x01line one line two !\n', 'C0644 2 a.txt\n'])

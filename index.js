@@ -8,9 +8,10 @@
  * stay in the host file; only aliases reach the model.
  *
  * It imports no DSH service package: services arrive through `inject`, and the
- * six tools are the shipped `dsh-tool-terminal` plugin row. The only DSH
- * package it imports is the pure-JavaScript Schemastery schema builder, used to
- * declare the live plugin configuration field.
+ * six tools are the shipped `dsh-tool-terminal` plugin row. The DSH packages it
+ * imports are two pure-JavaScript libraries: the Schemastery schema builder,
+ * used to declare the live plugin configuration field, and `dsh-home-paths`,
+ * which resolves the harness home the way every DSH package does.
  *
  * The host file and the trust store live under the harness home, in the
  * package's own directory below it (`$DSH_HOME/dsh-ssh-session` by default),
@@ -21,15 +22,15 @@
  * (`client.js`).
  * @module dsh-ssh-session
  */
-import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { expandHomePath } from '@deepseek-ai/dsh-home-paths'
 import Schema from '@deepseek-ai/schemastery'
 import { SshBackend } from './lib/ssh/backend.js'
 import { registerDataRoutes } from './lib/web/data-cleanup.js'
 import { registerHostRoutes } from './lib/web/host-editor.js'
 import { aliasReader } from './lib/hosts.js'
-import { dataDirectory, expandHome } from './lib/paths.js'
+import { dataDirectory } from './lib/paths.js'
 import { createTransferTools } from './lib/transfer/tools.js'
 
 /** Cordis plugin name. */
@@ -60,13 +61,13 @@ const POSITIVE_INTEGERS = [
  * directory, so no configuration of this plugin can put a file back into the
  * package directory by accident.
  * @param raw - the plugin row's `config`.
- * @param options - `env` and `home` that locate the data directory; the running
- *   process's by default.
+ * @param options - `env` that locates the data directory; the running process's
+ *   by default.
  * @returns the resolved configuration.
  * @throws Error naming the first invalid field.
  */
-export function resolveConfig(raw = {}, { env = process.env, home = homedir() } = {}) {
-  const directory = dataDirectory(env, home)
+export function resolveConfig(raw = {}, { env = process.env } = {}) {
+  const directory = dataDirectory(env)
   // Cordis hands a volatile Config field to apply() as a stable reference; direct
   // callers and tests pass the plain value. Normalize only for validation/defaults.
   const input = {
@@ -100,8 +101,8 @@ export function resolveConfig(raw = {}, { env = process.env, home = homedir() } 
   for (const field of ['hostsFile', 'knownHostsFile']) {
     if (typeof config[field] !== 'string' || config[field].trim() === '') throw new Error(`ssh-session: ${field} must be a non-empty path`)
   }
-  config.hostsFile = resolve(directory, expandHome(config.hostsFile, home))
-  config.knownHostsFile = resolve(directory, expandHome(config.knownHostsFile, home))
+  config.hostsFile = resolve(directory, expandHomePath(config.hostsFile))
+  config.knownHostsFile = resolve(directory, expandHomePath(config.knownHostsFile))
   if (config.hostKeyPolicy !== 'tofu' && config.hostKeyPolicy !== 'strict') throw new Error('ssh-session: hostKeyPolicy must be "tofu" or "strict"')
   if (typeof config.autoTrustHostKey !== 'boolean') throw new Error('ssh-session: autoTrustHostKey must be a boolean')
   if (config.approval !== 'always' && config.approval !== 'never') throw new Error('ssh-session: approval must be "always" or "never"')

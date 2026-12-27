@@ -836,7 +836,7 @@ ${BUTTON_CSS}
     const noticeOf = (code, extra = {}) => ({ code, ...(MESSAGES[code]?.notice ?? {}), ...extra })
 
     /** The state the editor starts from, and returns to while it reads the file. */
-    const INITIAL = { status: 'loading', snapshot: null, drafts: [], baseline: '', problems: [], rawText: '', notice: null, busy: false, fresh: 0, shown: {}, editing: {}, testing: {}, trusting: false, removed: null, focus: null, serial: 0 }
+    const INITIAL = { status: 'loading', snapshot: null, drafts: [], baseline: '', problems: [], rawText: '', notice: null, busy: false, fresh: 0, shown: {}, editing: {}, testing: {}, trusting: false, removed: null, focus: null }
 
     /**
      * The state that asks for the focus to be on one control of the page, the
@@ -847,8 +847,7 @@ ${BUTTON_CSS}
      */
     function focusOn(state, id) {
       if (id === undefined || id === null) return state
-      const serial = (state.serial ?? 0) + 1
-      return { ...state, serial, focus: { id, serial } }
+      return { ...state, focus: { id } }
     }
 
     /**
@@ -1132,7 +1131,6 @@ ${BUTTON_CSS}
       return {
         status,
         raw,
-        busy,
         dirty,
         canTemplate: (ready || status === 'failed') && !busy,
         canImport: ready && !raw && !busy,
@@ -1156,6 +1154,9 @@ ${BUTTON_CSS}
         dirtyMessage: dirty ? { key: 'dirty', params: {} } : null,
       }
     }
+
+    /** @returns the answer of a call that could not reach the Host at all. */
+    const unreachable = () => ({ ok: false, code: 'network' })
 
     /**
      * Call one Host route with the browser's own credential.
@@ -1289,7 +1290,7 @@ ${BUTTON_CSS}
 .dsh-ssh-dataWarn{color:var(--dsw-alias-state-error-primary)}
 .dsh-ssh-dataPath{margin:0;padding:8px 10px;border-radius:var(--dsw-radius-md,6px);background:var(--dsw-alias-bg-layer-1);font-family:var(--dsw-font-mono,ui-monospace,Consolas,monospace);font-size:12px;line-height:18px;overflow-wrap:anywhere}
 .dsh-ssh-dataFooter{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
-.dsh-ssh-dataButton[data-variant='danger']{border-color:transparent;background:var(--dsw-alias-state-error-primary);color:#fff}
+.dsh-ssh-dataButton[data-variant='danger']{border-color:transparent;background:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-label-primary-foreground,#fff)}
 @media (hover:hover){.dsh-ssh-dataButton[data-variant='danger']:hover:not(:disabled){background:var(--dsw-alias-state-error-secondary,var(--dsw-alias-state-error-primary))}}
 `.trim()
 
@@ -1763,7 +1764,7 @@ ${BUTTON_CSS}
         const show = (answer) => {
           if (current) update(answer.ok ? { type: 'loaded', snapshot: answer.value } : { type: 'failed', failure: answer })
         }
-        load().then(show, () => show({ ok: false, code: 'network' }))
+        load().then(show, () => show(unreachable()))
         return () => {
           current = false
         }
@@ -1809,13 +1810,13 @@ ${BUTTON_CSS}
         const focus = { ready: 'dsh-ssh-reload', failed: 'dsh-ssh-retry' }
         load().then(
           (answer) => update(answer.ok ? { type: 'loaded', snapshot: answer.value, focus } : { type: 'failed', failure: answer, focus }),
-          () => update({ type: 'failed', failure: { ok: false, code: 'network' }, focus }),
+          () => update({ type: 'failed', failure: unreachable(), focus }),
         )
       }
       /** Send a write to the Host, then show the file it answers with or its refusal. */
       const writeToHost = async (request) => {
         update({ type: 'busy', busy: true })
-        const answer = await request.catch(() => ({ ok: false, code: 'network' }))
+        const answer = await request.catch(unreachable)
         update(answer.ok ? { type: 'saved', snapshot: answer.value } : { type: 'refused', answer })
       }
       /**
@@ -1842,7 +1843,7 @@ ${BUTTON_CSS}
       /** Save the example host file the plugin ships through the system's save dialog. */
       const downloadTemplate = async () => {
         update({ type: 'busy', busy: true })
-        const answer = await template().catch(() => ({ ok: false, code: 'network' }))
+        const answer = await template().catch(unreachable)
         if (!answer.ok) {
           update({ type: 'refused', answer })
           return
@@ -1907,7 +1908,7 @@ ${BUTTON_CSS}
         }
         update({ type: 'testStart', key: draft.key })
         const entry = entryOf(draft)
-        const answer = await test({ entry }).catch(() => ({ ok: false, code: 'network' }))
+        const answer = await test({ entry }).catch(unreachable)
         update({ type: 'testDone', key: draft.key, answer, entry })
       }
       /**
@@ -1919,7 +1920,7 @@ ${BUTTON_CSS}
         const notice = state.notice
         if (notice === null || notice.hostKey === undefined || notice.entry === undefined) return
         update({ type: 'trustStart' })
-        const answer = await trust({ entry: notice.entry, hostKey: notice.hostKey }).catch(() => ({ ok: false, code: 'network' }))
+        const answer = await trust({ entry: notice.entry, hostKey: notice.hostKey }).catch(unreachable)
         update({ type: 'trustDone', answer })
       }
 

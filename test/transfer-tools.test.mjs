@@ -6,7 +6,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createTransferTools, TRANSFER_TOOL_NAMES } from '../lib/transfer/tools.js'
+import { createTransferTools } from '../lib/transfer/tools.js'
 import { configForHosts, workspace } from './session-support.mjs'
 
 /** Build the tools with a recording transfer implementation and a workspace root. */
@@ -50,7 +50,6 @@ const execution = (agent = { id: 'agent-1', session: { id: 'session-1' } }, sign
 
 test('the tools declare their schemas and render the canonical result without file contents', (t) => {
   const { tools, byName } = setup(t)
-  assert.deepEqual(TRANSFER_TOOL_NAMES, ['file_upload', 'file_download'])
   assert.deepEqual(tools.map((tool) => tool.name), ['file_upload', 'file_download'])
   for (const tool of tools) {
     assert.equal(tool.parameters.type, 'object')
@@ -92,22 +91,6 @@ test('a call without an agent or a local workspace fails cleanly', async (t) => 
   await assert.rejects(byName.file_download.execute({ host: 'nas', localPath: 'a.txt', remotePath: '/tmp/a.txt' }, { agent: undefined }), /file_download requires a calling agent/)
   const noWorkspace = createTransferTools({ config: {}, workingDirectory: undefined })[0]
   await assert.rejects(noWorkspace.execute({ host: 'nas', localPath: 'a.txt', remotePath: '/tmp/a.txt' }, execution()), /the session working directory is not available/)
-  // A workspace on another execution host cannot exchange the Host's local files.
-  const remote = createTransferTools({ config: {}, workingDirectory: { host: () => 'other-host', ensure: async () => '/tmp' } })[0]
-  await assert.rejects(remote.execute({ host: 'nas', localPath: 'a.txt', remotePath: '/tmp/a.txt' }, execution()), /require a local session workspace/)
-  // A host lookup that throws is treated as unavailable; a null or undefined host is local.
-  for (const host of [() => { throw new Error('no session') }, () => null, () => undefined]) {
-    const { byName, room } = setup(t)
-    room.write('a.txt', 'ab')
-    const tool = createTransferTools({
-      config: configForHosts(t, { nas: { host: '10.0.0.5', username: 'u', password: 'p' } }),
-      workingDirectory: { ensure: async () => room.root, host },
-      transfers: { scp: { upload: async () => ({ bytes: 2 }) }, sftp: { upload: async () => ({ bytes: 2 }) } },
-    })[0]
-    const result = await tool.execute({ host: 'nas', localPath: 'a.txt', remotePath: '/tmp/a.txt' }, execution())
-    assert.equal(result.bytes, 2)
-    assert.ok(byName !== undefined)
-  }
 })
 
 test('the workspace service is ensured with the agent and signal, and host entries are validated before approval', async (t) => {

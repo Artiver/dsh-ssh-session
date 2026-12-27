@@ -11,12 +11,25 @@ import { join } from 'node:path'
 import { DATA_DELETE_ROUTE, DATA_ROUTE, deleteDataDirectory, inspectDataDirectory, registerDataRoutes } from '../lib/web/data-cleanup.js'
 import { call, connection, posted, refusalOf } from './support.mjs'
 
-/** A temporary harness home; the plugin's directory is created by the test that needs it. */
+/**
+ * A temporary harness home, standing in for the operating-system home for the
+ * test through the variables `os.homedir()` reads; the plugin's directory is
+ * created by the test that needs it.
+ */
 function harness(t) {
   const home = mkdtempSync(join(tmpdir(), 'dsh-ssh-session-data-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
+  const previous = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
+  process.env.HOME = home
+  process.env.USERPROFILE = home
+  t.after(() => {
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+  })
   const directory = join(home, '.dsh', 'dsh-ssh-session')
-  return { home, directory, data: { env: {}, home } }
+  return { home, directory, data: { env: {} } }
 }
 
 /** The plugin's configuration as a resolved config holds it: absolute paths into the data directory. */
@@ -40,11 +53,11 @@ test('a directory that is not there yet has nothing to delete', (t) => {
 })
 
 test('the inspection lists the files the directory holds and the configured files it does not', (t) => {
-  const { directory, data } = harness(t)
+  const { home, directory, data } = harness(t)
   mkdirSync(directory, { recursive: true })
   writeFileSync(join(directory, 'ssh-hosts.json'), JSON.stringify({ hosts: {} }))
   writeFileSync(join(directory, 'known-hosts.json'), '{}')
-  const outsideFile = join(data.home, 'hosts-elsewhere.json')
+  const outsideFile = join(home, 'hosts-elsewhere.json')
   writeFileSync(outsideFile, '{"hosts":{}}')
 
   const info = inspectDataDirectory(configOf(directory, { hostsFile: outsideFile }), data)
@@ -79,11 +92,11 @@ test('a link where the directory should be is refused, not followed', (t) => {
 })
 
 test('a deletion removes the directory and leaves configured files outside it', (t) => {
-  const { directory, data } = harness(t)
+  const { home, directory, data } = harness(t)
   mkdirSync(directory, { recursive: true })
   writeFileSync(join(directory, 'ssh-hosts.json'), '{"hosts":{"nas":{}}}')
   writeFileSync(join(directory, 'known-hosts.json'), '{}')
-  const outsideFile = join(data.home, 'hosts-elsewhere.json')
+  const outsideFile = join(home, 'hosts-elsewhere.json')
   writeFileSync(outsideFile, '{"hosts":{}}')
 
   const result = deleteDataDirectory(configOf(directory, { hostsFile: outsideFile }), data)

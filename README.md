@@ -18,7 +18,7 @@ dsh-ssh-session（Host 插件）        为每个主机别名注册一个 ssh/<�
 - 会话的工作目录、环境变量和运行中的进程在多次工具调用之间保持。
 - 不打开本地终端，屏幕上不会出现任何内容。远端的输出只通过工具结果交给模型。
 - 会话开始时，插件在远端 shell 里设置一行不可见的提示符标记（bash、zsh 生效），因此模型发送命令后能及时得到“已回到提示符”（`stdin_read`）。远端 shell 不支持时，按输出静默判断，结果为 `inferred_idle`。
-- 插件不 import DSH 服务包：服务通过 `inject` 取得，工具来自随附的 `@deepseek-ai/dsh-tool-terminal` 插件行；只用纯 JavaScript 的 `@deepseek-ai/schemastery` 声明可在插件详情页编辑的配置字段。
+- 插件不 import DSH 服务包：服务通过 `inject` 取得，工具来自随附的 `@deepseek-ai/dsh-tool-terminal` 插件行；只引入两个纯 JavaScript 的 DSH 库——`@deepseek-ai/schemastery` 声明可在插件详情页编辑的配置字段，`@deepseek-ai/dsh-home-paths` 按 DSH 的统一规则解析 `$DSH_HOME`。
 - 带有 Web 界面时，左侧栏有一个 **SSH 主机** 入口，打开后是主机编辑器（`client.js`）。它通过 Host 进程的专用路由读写主机文件，模型没有浏览器的凭据，访问不了这些路由。
 - 卸载插件不会删除 `$DSH_HOME/dsh-ssh-session`。插件详情页的 **设置** 标签里有 **删除数据**，确认后删除整个数据目录；DSH 的卸载流程不会调用插件，所以清理入口放在插件自己的设置页里。
 
@@ -31,7 +31,7 @@ dsh-ssh-session（Host 插件）        为每个主机别名注册一个 ssh/<�
 
 ### 从 npm 安装（推荐）
 
-包名是 `dsh-ssh-session`。运行依赖 `@electerm/ssh2`、`socks`、`@deepseek-ai/schemastery` 及其依赖由 pnpm 在安装时自动下载，插件包本身不包含 `node_modules`：
+包名是 `dsh-ssh-session`。运行依赖 `@electerm/ssh2`、`socks`、`@deepseek-ai/schemastery`、`@deepseek-ai/dsh-home-paths` 及其依赖由 pnpm 在安装时自动下载，插件包本身不包含 `node_modules`：
 
 ```sh
 dsh plugin --profile web add dsh-ssh-session
@@ -39,7 +39,7 @@ dsh plugin --profile web add dsh-ssh-session
 
 把 `web` 换成你实际使用的 profile 名。DSH Desktop 的 profile 由应用管理，直接在 **插件 → 添加插件** 里输入 `dsh-ssh-session` 安装。
 
-**安装不需要批准任何构建脚本。** 运行依赖是 `@electerm/ssh2`（`ssh2` 的纯 JavaScript 分支，去掉了上游可选的 `cpu-features` 原生加速模块和 `install` 脚本）、`socks`（纯 JavaScript 的 SOCKS5 客户端）和 `@deepseek-ai/schemastery`（纯 JavaScript 的配置 schema 校验器）。它们及其依赖全部是纯 JS 包，没有 `install`/`postinstall` 脚本，pnpm 因此不需要执行任何依赖的构建脚本——不会出现 **Allow these scripts and retry** 提示，也不会调用 node-gyp 去下载 Node 头文件、寻找 Visual Studio 再失败退出；本机不需要 C++ 编译器或 Python，安装只是下载并解压纯 JS 包。
+**安装不需要批准任何构建脚本。** 运行依赖是 `@electerm/ssh2`（`ssh2` 的纯 JavaScript 分支，去掉了上游可选的 `cpu-features` 原生加速模块和 `install` 脚本）、`socks`（纯 JavaScript 的 SOCKS5 客户端）、`@deepseek-ai/schemastery`（纯 JavaScript 的配置 schema 校验器）和 `@deepseek-ai/dsh-home-paths`（DSH 自带的纯 JavaScript 路径解析库）。它们及其依赖全部是纯 JS 包，没有 `install`/`postinstall` 脚本，pnpm 因此不需要执行任何依赖的构建脚本——不会出现 **Allow these scripts and retry** 提示，也不会调用 node-gyp 去下载 Node 头文件、寻找 Visual Studio 再失败退出；本机不需要 C++ 编译器或 Python，安装只是下载并解压纯 JS 包。
 
 ### 从安装包或目录安装（离线）
 
@@ -55,7 +55,7 @@ dsh plugin --profile web add dsh-ssh-session
 
 ### 关于依赖
 
-- 从 npm 安装时，`package.json` 的 `dependencies` 由 pnpm 安装，插件包只包含源码和资源（`npm pack` 约 69 kB）。`@electerm/ssh2`、`socks`、`@deepseek-ai/schemastery` 及其依赖全部是纯 JavaScript 包，没有任何 `install`/`postinstall` 脚本。
+- 从 npm 安装时，`package.json` 的 `dependencies` 由 pnpm 安装，插件包只包含源码和资源（`npm pack` 约 69 kB）。`@electerm/ssh2`、`socks`、`@deepseek-ai/schemastery`、`@deepseek-ai/dsh-home-paths` 及其依赖全部是纯 JavaScript 包，没有任何 `install`/`postinstall` 脚本。
 - 以本地目录或 zip 方式添加的 bundle 是按链接安装的，DSH 不会为它安装依赖，所以这种安装包里直接带有 `node_modules`。
 
 ### 打包

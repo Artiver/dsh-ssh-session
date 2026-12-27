@@ -463,7 +463,7 @@ test('what the panel shows follows from the state in every state it can be in', 
     if (view.count) assert.equal(typeof say(view.count), 'string')
   }
   assert.deepEqual(viewOf(states.reading), {
-    status: 'loading', raw: false, busy: false, dirty: false, canTemplate: false, canImport: false, canExport: false, canAdd: false, canCopy: false, canTest: false, canReload: false, canSave: false, canSaveText: false,
+    status: 'loading', raw: false, dirty: false, canTemplate: false, canImport: false, canExport: false, canAdd: false, canCopy: false, canTest: false, canReload: false, canSave: false, canSaveText: false,
     file: null, reason: null, loading: { key: 'loading', params: {} }, failure: null, notice: null, undo: false, undoMessage: null, count: null, dirtyMessage: null,
   })
   // Reading again after a failure is possible only once something was shown.
@@ -518,7 +518,7 @@ test('a problem stays under its host and leaves the field that was corrected', (
   assert.deepEqual(refused.problems, [{ key: 'host-0', field: 'password', rule: 'required', name: undefined }])
   assert.deepEqual(refused.notice, { code: 'invalid', level: 'alert', auto: true, clearOn: 'edit', count: 3, detail: undefined, status: undefined })
   // The focus is asked for the control of the first problem.
-  assert.deepEqual(refused.focus, { id: 'dsh-ssh-host-0-password', serial: 1 })
+  assert.deepEqual(refused.focus, { id: 'dsh-ssh-host-0-password' })
   assert.equal(reduce(refused, { type: 'edit', key: 'host-0', field: 'host', value: 'x' }).problems.length, 1)
   const corrected = reduce(refused, { type: 'edit', key: 'host-0', field: 'password', value: 'secret' })
   assert.deepEqual(corrected.problems, [])
@@ -545,7 +545,7 @@ test('a host that asks for su without a root password is a problem only the form
   assert.equal(added.drafts[0].su, true)
   assert.equal(added.drafts[0].alias, '')
   assert.equal(added.drafts[0].key, 'new-0')
-  assert.deepEqual(added.focus, { id: 'dsh-ssh-new-0-alias', serial: 1 })
+  assert.deepEqual(added.focus, { id: 'dsh-ssh-new-0-alias' })
   assert.equal(reduce(added, { type: 'add' }).drafts[1].key, 'new-1')
   assert.equal(localProblemsOf(added.drafts).length, 1)
 })
@@ -571,13 +571,13 @@ test('a removed host can be put back until the file is saved', () => {
   const undone = reduce(removed, { type: 'undo' })
   assert.deepEqual(undone.drafts.map((host) => host.alias), ['nas', 'box', 'vps'])
   // The card of the host is back, and its alias takes the focus the way back held.
-  assert.deepEqual(undone.focus, { id: 'dsh-ssh-host-1-alias', serial: 2 })
+  assert.deepEqual(undone.focus, { id: 'dsh-ssh-host-1-alias' })
   assert.equal(undone.notice, null)
   assert.equal(viewOf(undone).dirty, false)
   // Adding a host, or saving, ends the way back.
   assert.equal(reduce(removed, { type: 'add' }).removed, null)
   // The button that removed the host is gone with its card: the focus moves to the way back.
-  assert.deepEqual(removed.focus, { id: 'dsh-ssh-undo', serial: 1 })
+  assert.deepEqual(removed.focus, { id: 'dsh-ssh-undo' })
   // A host without an alias is named without one.
   assert.equal(reduce(loaded, { type: 'remove', key: 'host-0' }).notice.name, 'nas')
   const nameless = reduce(loaded, { type: 'edit', key: 'host-0', field: 'alias', value: ' ' })
@@ -600,10 +600,10 @@ test('a host is a card that shows its form only while it is edited', () => {
   assert.equal(expandedOf(opened, opened.drafts[0], []), true)
   assert.equal(expandedOf(opened, opened.drafts[1], []), false)
   // The focus follows the form in, and the way back out.
-  assert.deepEqual(opened.focus, { id: 'dsh-ssh-host-0-alias', serial: 1 })
+  assert.deepEqual(opened.focus, { id: 'dsh-ssh-host-0-alias' })
   const closed = reduce(opened, { type: 'expand', key: 'host-0', open: false })
   assert.equal(expandedOf(closed, closed.drafts[0], []), false)
-  assert.deepEqual(closed.focus, { id: 'dsh-ssh-host-0-edit', serial: 2 })
+  assert.deepEqual(closed.focus, { id: 'dsh-ssh-host-0-edit' })
   assert.equal(closed.drafts[0].alias, 'nas')
   // A host that was added, copied, imported, or put back opens at once, so its alias can be typed.
   const added = reduce(loaded, { type: 'add' })
@@ -653,13 +653,13 @@ test('a host is copied with every setting of its host and a name that no other h
   assert.equal(viewOf(copied).dirty, true)
   assert.equal(viewOf(copied).canSave, true)
   // The copy is the host whose name is edited next, and the message says what it was called.
-  assert.deepEqual(copied.focus, { id: 'dsh-ssh-new-0-alias', serial: 1 })
+  assert.deepEqual(copied.focus, { id: 'dsh-ssh-new-0-alias' })
   assert.deepEqual(copied.notice, { code: 'copied', level: 'status', auto: true, clearOn: 'edit', name: 'nas-20261210-113322' })
   assert.deepEqual(viewOf(copied).notice.message, { key: 'copied', params: { name: 'nas-20261210-113322' } })
   // A copy of the copy, made in the same second, does not take the name of the first.
   const again = reduce(copied, { type: 'copy', key: 'new-0', now })
   assert.deepEqual(again.drafts.map((host) => host.alias), ['nas', 'nas-20261210-113322', 'nas-20261210-113322-2', 'vps'])
-  assert.deepEqual(again.focus, { id: 'dsh-ssh-new-1-alias', serial: 2 })
+  assert.deepEqual(again.focus, { id: 'dsh-ssh-new-1-alias' })
   // A host that is not in the form is not copied.
   assert.equal(reduce(loaded, { type: 'copy', key: 'none', now }), loaded)
   // Copying ends the way back to a removed host, as adding does.
@@ -737,7 +737,7 @@ test('an import adds hosts and replaces the ones with the same alias, and waits 
   assert.deepEqual(imported.problems, [{ key: 'host-1', field: 'port', rule: 'port' }])
   assert.deepEqual(imported.notice, { code: 'importedReplaced', level: 'status', auto: true, clearOn: 'action', count: 2, replaced: 1 })
   assert.equal(viewOf(imported).dirty, true)
-  assert.deepEqual(imported.focus, { id: 'dsh-ssh-new-0-alias', serial: 1 })
+  assert.deepEqual(imported.focus, { id: 'dsh-ssh-new-0-alias' })
   assert.equal(imported.removed, null)
   // Hosts that the form did not hold are added, and an import that replaces nothing says so.
   const added = reduce(showing([]), { type: 'import', entries: [{ alias: 'nas', entry: VALID }] })
@@ -824,11 +824,11 @@ test('reloading a form with unsaved changes asks first', () => {
   assert.equal(reduce(asked, { type: 'edit', key: 'host-0', field: 'host', value: '10.0.0.7' }).notice, null)
   assert.equal(reduce(INITIAL, { type: 'askReload' }).status, 'loading')
   // The safe answer receives the focus when the question appears, and the control that asked gets it back.
-  assert.deepEqual(asked.focus, { id: 'dsh-ssh-keep', serial: 1 })
+  assert.deepEqual(asked.focus, { id: 'dsh-ssh-keep' })
   const resumed = reduce(asked, { type: 'resume' })
   assert.equal(resumed.notice, null)
   assert.equal(viewOf(resumed).dirty, true)
-  assert.deepEqual(resumed.focus, { id: 'dsh-ssh-reload', serial: 2 })
+  assert.deepEqual(resumed.focus, { id: 'dsh-ssh-reload' })
   // A request is spent once it is carried out, so it cannot move the focus again later.
   assert.equal(reduce(resumed, { type: 'focused' }).focus, null)
   assert.equal(reduce(showing([]), { type: 'focused' }).focus, null)
