@@ -92,9 +92,9 @@ test('applying registers a dictionary for both languages, the editor page and it
     assert.deepEqual(placeholders(text), placeholders(en[key]), key)
   }
   // The editor is a global panel in the central column, and the sidebar entry selects it by the same id.
-  assert.deepEqual(ctx.injected, ['main', 'sidebar.panellist', 'plugins.detail.actions'])
-  assert.equal(ctx.entries.length, 3)
-  const [page, entry, cleanup] = ctx.entries
+  assert.deepEqual(ctx.injected, ['main', 'sidebar.panellist'])
+  assert.equal(ctx.entries.length, 2)
+  const [page, entry] = ctx.entries
   assert.equal(page.options.name, 'main')
   assert.equal(page.options.key, 'ssh-hosts')
   assert.equal(page.options.locale, 'sshSession')
@@ -111,11 +111,8 @@ test('applying registers a dictionary for both languages, the editor page and it
   const face = page.options.inject()
   assert.deepEqual(Object.keys(face).sort(), ['load', 'save', 'saveText', 'template', 'test', 'trust'])
   for (const operation of Object.values(face)) assert.equal(typeof operation, 'function')
-  // The plugin's own detail page takes the data cleanup, beside the uninstall control the page draws itself.
-  assert.equal(cleanup.options.name, 'plugins.detail.actions')
-  assert.equal(cleanup.options.id, 'ssh-session.data')
-  assert.equal(cleanup.options.locale, 'sshSession')
-  assert.equal(typeof cleanup.component, 'function')
+  // The data cleanup now lives in the Settings tab's bundle config card, not in the header actions.
+  assert.equal(ctx.injected.includes('plugins.detail.actions'), false)
 })
 
 test('the plugin Settings tab edits autoTrustHostKey through the live config form', async () => {
@@ -1012,11 +1009,14 @@ test('the data cleanup words the directory, its size and a refusal for the dialo
   assert.deepEqual(said.at(-1), ['dataFailed', { code: 'delete-failed' }])
 })
 
-test('the data cleanup draws only on this plugin\'s own detail page', () => {
+test('the Settings tab contains the data cleanup control below the auto-trust switch', () => {
   const hooks = []
   // Just enough React to call the component as the page would; the browser supplies the real one.
   const fakeReact = {
-    createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
+    createElement: (type, props, ...children) => {
+      const element = { type, props: { ...props, children } }
+      return typeof type === 'function' ? type({ ...props, children }) : element
+    },
     useState: (initial) => [initial, () => {}],
     useRef: (initial) => ({ current: initial }),
     useEffect: (effect) => { hooks.push(effect) },
@@ -1026,20 +1026,30 @@ test('the data cleanup draws only on this plugin\'s own detail page', () => {
     return fakeReact
   })
   const ctx = context()
+  ctx.configForms = { get: () => ({ set: () => Promise.resolve(true) }) }
+  ctx.inject = (services, callback) => callback({ configForms: ctx.configForms, slots: ctx.slots, effect: ctx.effect })
   withReact.apply(ctx)
-  const action = ctx.entries[2].component
-  assert.equal(action({ subject: { kind: 'bundle', pkg: { name: 'another-plugin' } }, t: (key) => key }), null)
-  assert.equal(action({ subject: { kind: 'row', pkg: { name: 'dsh-ssh-session' } }, t: (key) => key }), null)
-  hooks.length = 0
-
-  const tree = action({ subject: { kind: 'bundle', pkg: { name: 'dsh-ssh-session' } }, t: (key) => key })
-  assert.ok(Array.isArray(tree))
-  const trigger = tree.find((node) => node?.props?.className === 'dsh-ssh-dataTrigger')
+  const settings = ctx.entries.find(({ options }) => options.name === 'plugins.bundle.config')
+  const useAutoTrust = (select) => select({ status: 'ready', value: { autoTrustHostKey: false }, writable: true })
+  const tree = settings.component({ t: (key) => key, useAutoTrust, setAutoTrust: () => Promise.resolve(true) })
+  const nodes = []
+  const walk = (node) => {
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item)
+      return
+    }
+    if (node === null || typeof node !== 'object') return
+    nodes.push(node)
+    if (node.props?.children !== undefined) walk(node.props.children)
+  }
+  walk(tree)
+  const trigger = nodes.find((node) => node?.props?.className === 'dsh-ssh-dataTrigger')
+  assert.ok(trigger)
   assert.equal(trigger.type, 'button')
   assert.deepEqual(trigger.props.children, ['dataAction'])
   assert.equal(trigger.props['aria-haspopup'], 'dialog')
   assert.equal(trigger.props.onClick instanceof Function, true)
   // No click has happened in this call, so the dialog stays closed; the effects are there for when one does.
-  assert.equal(tree.some((node) => node?.props?.className === 'dsh-ssh-dataBackdrop'), false)
+  assert.equal(nodes.some((node) => node?.props?.className === 'dsh-ssh-dataBackdrop'), false)
   assert.equal(hooks.length, 3)
 })

@@ -110,6 +110,8 @@ window.__ModuleLoader__.load({
       settingsUnavailable: '当前 DSH 无法提供插件设置。',
       settingsReadOnly: '当前部署不能修改设置。',
       settingsSaveFailed: '保存失败，请重试。',
+      dataSectionTitle: 'SSH 会话数据',
+      dataSectionNote: '主机配置和已知主机指纹保存在数据目录；卸载插件不会删除它们，可以在这里清理。',
       copied: '已复制为 {name}，保存后才会写入文件。',
       removed: '已从列表移除主机 {name}，保存后才会改动文件。',
       removedUntitled: '已从列表移除这台主机，保存后才会改动文件。',
@@ -267,6 +269,8 @@ window.__ModuleLoader__.load({
       settingsUnavailable: 'Plugin settings are not available in this DSH deployment.',
       settingsReadOnly: 'Settings cannot be changed in this deployment.',
       settingsSaveFailed: 'Could not save. Please try again.',
+      dataSectionTitle: 'SSH session data',
+      dataSectionNote: 'Host configuration and known-host fingerprints are kept in the data directory; uninstalling the plugin does not remove them, so delete them here.',
       copied: 'Copied as {name}. It is written to the file when you save.',
       removed: 'Removed host {name} from the list. The file changes only when you save.',
       removedUntitled: 'Removed this host from the list. The file changes only when you save.',
@@ -1342,15 +1346,12 @@ ${BUTTON_CSS}
     }
 
     /**
-     * The data-directory control on this plugin's detail page. It sits before the
-     * page's own uninstall control, so the order the person needs is the order the
-     * page shows: delete the data here, then uninstall. The page owns the
-     * uninstall dialog, so this control cannot be part of it.
-     * @param props - `subject` is the open detail page's subject; `t` is the translator.
-     * @returns the control on this plugin's page, and null on every other page.
+     * The data-directory control inside the plugin's Settings tab. The page owns
+     * the uninstall dialog, so this control cannot be part of it.
+     * @param props - `t` is the translator.
+     * @returns the control and its dialog.
      */
-    function DataCleanupAction({ subject, t }) {
-      const own = isRecord(subject) && subject.kind === 'bundle' && isRecord(subject.pkg) && subject.pkg.name === PLUGIN_PACKAGE
+    function DataCleanupAction({ t }) {
       const [open, setOpen] = useState(false)
       const [state, setState] = useState({ phase: 'idle' })
       const closeRef = useRef(null)
@@ -1398,9 +1399,6 @@ ${BUTTON_CSS}
           setState(answer.ok ? { phase: 'deleted', info: answer.value } : { phase: 'failed', failure: answer })
         })
       }
-
-      // This control belongs to this plugin's page; every other detail page renders nothing.
-      if (!own) return null
 
       const close = () => setOpen(false)
       const info = state.phase === 'ready' || state.phase === 'deleting' ? state.info : undefined
@@ -1463,25 +1461,41 @@ ${BUTTON_CSS}
           () => { setFailed(true) },
         ).finally(() => { setBusy(false) })
       }
+      return h('div', { className: 'dsh-ssh-settingsRow' },
+        h('div', { className: 'dsh-ssh-settingsText' },
+          h('div', { id: 'dsh-ssh-auto-trust-title', className: 'dsh-ssh-settingsTitle' }, t('settingsTitle')),
+          h('p', { className: 'dsh-ssh-settingsNote' }, t('settingsDescription')),
+          form.status === 'loading' ? h('p', { className: 'dsh-ssh-settingsNote', role: 'status' }, t('settingsLoading')) : null,
+          form.status === 'unavailable' ? h('p', { className: 'dsh-ssh-settingsError', role: 'status' }, t('settingsUnavailable')) : null,
+          ready && !form.writable ? h('p', { className: 'dsh-ssh-settingsNote', role: 'status' }, t('settingsReadOnly')) : null,
+          failed ? h('p', { className: 'dsh-ssh-settingsError', role: 'alert' }, t('settingsSaveFailed')) : null),
+        h('input', {
+          type: 'checkbox',
+          role: 'switch',
+          className: 'dsh-ssh-settingsSwitch',
+          checked,
+          disabled: busy || !ready || !form.writable,
+          'aria-labelledby': 'dsh-ssh-auto-trust-title',
+          onChange: change,
+        }))
+    }
+
+    /**
+     * The plugin Settings tab: the live auto-trust field and the data-directory
+     * cleanup control, shown together below the plugin's header.
+     * @param props - the injected config form, writer and translator.
+     * @returns the settings tab content.
+     */
+    function PluginSettings(props) {
+      const { t } = props
       return h('div', { className: 'dsh-ssh-settings' },
         h('style', null, SETTINGS_CSS),
+        h(AutoTrustSettings, props),
         h('div', { className: 'dsh-ssh-settingsRow' },
           h('div', { className: 'dsh-ssh-settingsText' },
-            h('div', { id: 'dsh-ssh-auto-trust-title', className: 'dsh-ssh-settingsTitle' }, t('settingsTitle')),
-            h('p', { className: 'dsh-ssh-settingsNote' }, t('settingsDescription')),
-            form.status === 'loading' ? h('p', { className: 'dsh-ssh-settingsNote', role: 'status' }, t('settingsLoading')) : null,
-            form.status === 'unavailable' ? h('p', { className: 'dsh-ssh-settingsError', role: 'status' }, t('settingsUnavailable')) : null,
-            ready && !form.writable ? h('p', { className: 'dsh-ssh-settingsNote', role: 'status' }, t('settingsReadOnly')) : null,
-            failed ? h('p', { className: 'dsh-ssh-settingsError', role: 'alert' }, t('settingsSaveFailed')) : null),
-          h('input', {
-            type: 'checkbox',
-            role: 'switch',
-            className: 'dsh-ssh-settingsSwitch',
-            checked,
-            disabled: busy || !ready || !form.writable,
-            'aria-labelledby': 'dsh-ssh-auto-trust-title',
-            onChange: change,
-          })))
+            h('div', { className: 'dsh-ssh-settingsTitle' }, t('dataSectionTitle')),
+            h('p', { className: 'dsh-ssh-settingsNote' }, t('dataSectionNote'))),
+          h(DataCleanupAction, { t })))
     }
 
     /**
@@ -2063,18 +2077,9 @@ ${BUTTON_CSS}
                 hooks: { autoTrust: form },
                 setAutoTrust: (value) => form.set('autoTrustHostKey', value),
               }),
-            }, AutoTrustSettings)), 'ssh-session: bundle settings')
+            }, PluginSettings)), 'ssh-session: bundle settings')
           })
         }
-        // The plugin manager owns the uninstall dialog and offers no hook into it. Its detail page
-        // takes head actions from other plugins, so the delete-data control sits beside the uninstall
-        // button instead, and this plugin's page is the only page it draws on.
-        ctx.effect(() => ctx.slots.inject('plugins.detail.actions', () => ctx.slots.register({
-          name: 'plugins.detail.actions',
-          id: 'ssh-session.data',
-          order: 10,
-          locale: NS,
-        }, DataCleanupAction)), 'ssh-session: data cleanup')
       },
     }
   },

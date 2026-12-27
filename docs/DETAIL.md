@@ -11,7 +11,7 @@ Persistent root shells on the hosts you configure, driven by the agent through t
 - No local terminal is opened. Connection details and passwords are read from a local host file; the agent sees the alias only.
 - The **Test** button on a host card opens the same SSH session with the settings currently in the form (including unsaved changes), runs `id` and returns its output; a failure reports why without showing a password. When the host key differs from the recorded fingerprint (for example after the host was updated or reinstalled), the test shows both fingerprints and offers **Trust host key**; the trust store changes only after that explicit confirmation, then you can test or connect again.
 - The plugin page's **Settings** tab has an **Automatically trust host keys** switch for the global `autoTrustHostKey` setting; changing it persists to the current profile and applies immediately without restarting the plugin.
-- Uninstalling does not delete the data directory. **Delete data…**, before **Uninstall** on the plugin's page, asks for confirmation and then deletes the host configuration and known-host fingerprints in `$DSH_HOME/dsh-ssh-session`.
+- Uninstalling does not delete the data directory. **Delete data…** in the **Settings** tab of the plugin's page asks for confirmation and then deletes the host configuration and known-host fingerprints in `$DSH_HOME/dsh-ssh-session`.
 
 ## Setup
 
