@@ -9,6 +9,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply, resolveConfig } from '../index.js'
+import { startFakeHost } from './fake-host.mjs'
+import { ACCOUNT } from './session-support.mjs'
 import { writeLater } from './support.mjs'
 
 const ENTRY = { host: '10.0.0.5', username: 'ubuntu', password: 'login-secret', rootPassword: 'root-secret' }
@@ -193,6 +195,7 @@ test('the host-file editor is served where the Web connection is, and what it wr
     '/api/ssh-session.hosts.template',
     '/api/ssh-session.hosts.test',
     '/api/ssh-session.hosts.text',
+    '/api/ssh-session.hosts.trust',
   ])
 
   const saved = await routes.get('/api/ssh-session.hosts').fetch(new Request('http://127.0.0.1/api/ssh-session.hosts', {
@@ -268,6 +271,96 @@ test('with approval always a missing approval service refuses the operation', as
   apply(ctx, { ...config, approval: 'always' })
   const backend = state.backends.find((candidate) => candidate.type === 'ssh/nas')
   await assert.rejects(backend.spawn({ owner: { id: 'agent-1' } }), /requires approval, but no approval service is available/)
+})
+
+test('a changed host key during a runtime connection is confirmed through the approval prompt and retried', async (t) => {
+  const first = await startFakeHost(ACCOUNT)
+  const requests = []
+  const approval = {
+    request: async (request) => {
+      requests.push(request)
+      return 'allowed-once'
+    },
+  }
+  const { ctx, config, state } = harness(t, { approval })
+  const host = { host: '127.0.0.1', port: first.port, username: ACCOUNT.username, password: ACCOUNT.password }
+  writeLater(config.hostsFile, JSON.stringify({ hosts: { nas: host } }))
+  apply(ctx, {
+    ...config, promptTailGraceMs: 60, idleSilenceMs: 150, markerIdleMs: 500, timeoutMs: 3_000,
+    suPromptTimeoutMs: 5_000, connectTimeoutMs: 8_000,
+  })
+  const backend = state.backends.find((candidate) => candidate.type === 'ssh/nas')
+  const agent = { id: 'agent-1' }
+  const initial = await backend.spawn({ owner: agent })
+  await initial.close('test done')
+  // TOFU records the first key without asking anyone.
+  assert.deepEqual(requests, [])
+  await first.close()
+
+  const updated = await startFakeHost(ACCOUNT, first.port)
+  t.after(updated.close)
+  const session = await backend.spawn({ owner: agent })
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].agent, agent)
+  assert.equal(requests[0].toolName, 'terminal_open')
+  assert.match(requests[0].reason, /SSH host key of "nas".*changed/)
+  assert.match(requests[0].reason, /Recorded fingerprint: SHA256:/)
+  assert.match(requests[0].reason, /Current fingerprint: SHA256:/)
+  assert.match(requests[0].displayReason.zh, /SSH 主机 "nas".*已经变化/)
+  assert.ok(requests[0].signal instanceof AbortSignal)
+  const send = session.startSend({ text: 'echo confirmed', submit: true })
+  const result = await send.done
+  assert.match(result.viewport, /confirmed/)
+  await session.close('test done')
+  assert.ok(updated.log.some(([kind, command]) => kind === 'command' && command === 'echo confirmed'))
+})
+
+test('a declined host key confirmation leaves the trust store untouched and opens nothing', async (t) => {
+  const first = await startFakeHost(ACCOUNT)
+  const approval = { request: async () => 'rejected' }
+  const { ctx, config, state } = harness(t, { approval })
+  const host = { host: '127.0.0.1', port: first.port, username: ACCOUNT.username, password: ACCOUNT.password }
+  writeLater(config.hostsFile, JSON.stringify({ hosts: { nas: host } }))
+  apply(ctx, { ...config, connectTimeoutMs: 8_000 })
+  const backend = state.backends.find((candidate) => candidate.type === 'ssh/nas')
+  const initial = await backend.spawn({ owner: { id: 'agent-1' } })
+  await initial.close('test done')
+  await first.close()
+
+  const updated = await startFakeHost(ACCOUNT, first.port)
+  t.after(updated.close)
+  await assert.rejects(backend.spawn({ owner: { id: 'agent-1' } }), /the new key was not confirmed/)
+  assert.deepEqual(updated.log, [])
+})
+
+test('autoTrustHostKey connects after a host update without asking approval', async (t) => {
+  const first = await startFakeHost(ACCOUNT)
+  const requests = []
+  const approval = {
+    request: async (request) => {
+      requests.push(request)
+      return 'rejected'
+    },
+  }
+  const { ctx, config, state } = harness(t, { approval })
+  const host = { host: '127.0.0.1', port: first.port, username: ACCOUNT.username, password: ACCOUNT.password }
+  writeLater(config.hostsFile, JSON.stringify({ hosts: { nas: host } }))
+  apply(ctx, {
+    ...config, autoTrustHostKey: true, promptTailGraceMs: 60, idleSilenceMs: 150, markerIdleMs: 500,
+    timeoutMs: 3_000, suPromptTimeoutMs: 5_000, connectTimeoutMs: 8_000,
+  })
+  const backend = state.backends.find((candidate) => candidate.type === 'ssh/nas')
+  const initial = await backend.spawn({ owner: { id: 'agent-1' } })
+  await initial.close('test done')
+  await first.close()
+
+  const updated = await startFakeHost(ACCOUNT, first.port)
+  t.after(updated.close)
+  const session = await backend.spawn({ owner: { id: 'agent-1' } })
+  assert.deepEqual(requests, [])
+  const send = session.startSend({ text: 'echo auto', submit: true })
+  assert.match((await send.done).viewport, /auto/)
+  await session.close('test done')
 })
 
 test('the plugin exports the services it waits for', async () => {

@@ -275,3 +275,33 @@ test('caller cancellation aborts the transfer and reports it as cancelled', asyn
   })[0]
   await assert.rejects(failing.execute({ host: 'nas', localPath: 'src.txt', remotePath: '/tmp/x' }, execution()), /remote path already exists/)
 })
+
+test('a transfer hands the protocol a host-key confirmation hook bound to its agent and host alias', async (t) => {
+  const room = workspace(t)
+  room.write('src.txt', 'hi')
+  const confirmations = []
+  let received
+  const config = configForHosts(t, { nas: { host: '10.0.0.5', username: 'u', password: 'p' } })
+  const tool = createTransferTools({
+    config,
+    workingDirectory: { ensure: async () => room.root, host: () => undefined },
+    confirmHostKey: async (...args) => {
+      confirmations.push(args)
+      return true
+    },
+    transfers: {
+      scp: {
+        upload: async (options) => {
+          received = options
+          return { bytes: 2, overwritten: false }
+        },
+        download: async () => ({ bytes: 0 }),
+      },
+    },
+  })[0]
+  const exec = execution()
+  await tool.execute({ host: 'nas', localPath: 'src.txt', remotePath: '/tmp/dest.txt' }, exec)
+  const refusal = { code: 'host-key-changed', previous: 'SHA256:old', presented: 'SHA256:new' }
+  assert.equal((await received.confirmHostKey(refusal, exec.signal)), true)
+  assert.deepEqual(confirmations, [[exec.agent, 'nas', refusal, exec.signal, 'file_upload']])
+})

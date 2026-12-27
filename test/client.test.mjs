@@ -109,7 +109,7 @@ test('applying registers a dictionary for both languages, the editor page and it
   assert.equal(typeof entry.component, 'function')
   // The editor reaches the Host only through the face it is given.
   const face = page.options.inject()
-  assert.deepEqual(Object.keys(face).sort(), ['load', 'save', 'saveText', 'template', 'test'])
+  assert.deepEqual(Object.keys(face).sort(), ['load', 'save', 'saveText', 'template', 'test', 'trust'])
   for (const operation of Object.values(face)) assert.equal(typeof operation, 'function')
   // The plugin's own detail page takes the data cleanup, beside the uninstall control the page draws itself.
   assert.equal(cleanup.options.name, 'plugins.detail.actions')
@@ -143,6 +143,17 @@ test('the template the panel offers is fetched from the Host route', async () =>
     assert.equal(requests[1].init.method, 'POST')
     assert.equal(requests[1].init.headers['content-type'], 'application/json')
     assert.equal(requests[1].init.body, JSON.stringify({ entry: VALID }))
+    // Trusting a reviewed host key posts the fingerprints exactly as the Test result reported them.
+    globalThis.fetch = async (route, init) => {
+      requests.push({ route, init })
+      return Response.json({ fingerprint: 'SHA256:new' })
+    }
+    const confirmation = { entry: VALID, hostKey: { previous: 'SHA256:old', presented: 'SHA256:new' } }
+    assert.deepEqual(await face.trust(confirmation), { ok: true, value: { fingerprint: 'SHA256:new' } })
+    assert.equal(requests[2].route, 'api/ssh-session.hosts.trust')
+    assert.equal(requests[2].init.method, 'POST')
+    assert.equal(requests[2].init.headers['content-type'], 'application/json')
+    assert.equal(requests[2].init.body, JSON.stringify(confirmation))
   } finally {
     globalThis.fetch = original
   }
@@ -890,6 +901,55 @@ test('the Test button reports the id line, the failure, or the fields the Host r
   const late = reduce(removed, { type: 'testDone', key: 'host-0', answer: { ok: true, value: { output: 'uid=0(root)' } } })
   assert.deepEqual(late.testing, {})
   assert.equal(late.notice, removed.notice)
+})
+
+test('a changed host key is reported with both fingerprints and trusting it is a separate confirmation', () => {
+  const loaded = showing([{ alias: 'nas', entry: ENTRY }])
+  const started = reduce(loaded, { type: 'testStart', key: 'host-0' })
+  const entry = entryOf(loaded.drafts[0])
+  const answer = {
+    ok: false,
+    code: 'host-key-changed',
+    status: 422,
+    detail: 'the host key is not trusted',
+    hostKey: { previous: 'SHA256:old', presented: 'SHA256:new' },
+  }
+  const changed = reduce(started, { type: 'testDone', key: 'host-0', answer, entry })
+  assert.deepEqual(changed.testing, {})
+  assert.equal(changed.notice.code, 'hostKeyChanged')
+  assert.deepEqual(changed.notice.hostKey, { previous: 'SHA256:old', presented: 'SHA256:new' })
+  assert.deepEqual(changed.notice.entry, entry)
+  assert.equal(viewOf(changed).notice.trust, true)
+  assert.equal(viewOf(changed).notice.confirm, false)
+  assert.deepEqual(viewOf(changed).notice.message, {
+    key: 'hostKeyChanged', params: { previous: 'SHA256:old', presented: 'SHA256:new' },
+  })
+  // The confirmation prompt is cleared by any edit, like every other test report.
+  assert.equal(reduce(changed, { type: 'edit', key: 'host-0', field: 'host', value: '10.0.0.6' }).notice, null)
+
+  const trusting = reduce(changed, { type: 'trustStart' })
+  assert.equal(trusting.trusting, true)
+  assert.equal(trusting.notice.code, 'hostKeyChanged')
+  const trusted = reduce(trusting, { type: 'trustDone', answer: { ok: true, value: { fingerprint: 'SHA256:new' } } })
+  assert.equal(trusted.trusting, false)
+  assert.equal(trusted.notice.code, 'hostKeyTrusted')
+  assert.deepEqual(viewOf(trusted).notice.message, { key: 'hostKeyTrusted', params: { fingerprint: 'SHA256:new' } })
+  const conflict = reduce(trusting, { type: 'trustDone', answer: { ok: false, code: 'host-key-conflict', status: 409 } })
+  assert.equal(conflict.trusting, false)
+  assert.equal(conflict.notice.code, 'hostKeyConflict')
+  assert.equal(viewOf(conflict).notice.message.key, 'hostKeyConflict')
+  const writeFailed = reduce(trusting, { type: 'trustDone', answer: { ok: false, code: 'write-failed', status: 500, detail: 'EACCES' } })
+  assert.deepEqual(viewOf(writeFailed).notice.message, { key: 'hostKeyWriteFailed', params: { detail: 'EACCES' } })
+
+  // A strict policy reports an unknown key with a null previous fingerprint and the same confirmation.
+  const unknown = reduce(started, {
+    type: 'testDone',
+    key: 'host-0',
+    answer: { ok: false, code: 'host-key-unknown', status: 422, detail: 'unknown', hostKey: { previous: null, presented: 'SHA256:new' } },
+    entry,
+  })
+  assert.equal(viewOf(unknown).notice.trust, true)
+  assert.deepEqual(viewOf(unknown).notice.message, { key: 'hostKeyUnknown', params: { presented: 'SHA256:new' } })
 })
 
 test('the data cleanup words the directory, its size and a refusal for the dialog', () => {

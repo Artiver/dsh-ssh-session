@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto'
 import { chmodSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { HOSTS_ROUTE, HOSTS_TEMPLATE_ROUTE, HOSTS_TEST_ROUTE, HOSTS_TEXT_ROUTE, MAX_BODY_BYTES, readForEditor, registerHostRoutes, saveEntries, saveText, tableProblems } from '../lib/web/host-editor.js'
+import { HOSTS_ROUTE, HOSTS_TEMPLATE_ROUTE, HOSTS_TEST_ROUTE, HOSTS_TEXT_ROUTE, HOSTS_TRUST_ROUTE, MAX_BODY_BYTES, readForEditor, registerHostRoutes, saveEntries, saveText, tableProblems } from '../lib/web/host-editor.js'
 import { call, connection, nextWriteTime, posted, refusalOf, writeLater } from './support.mjs'
 
 const VALID = { host: '10.0.0.5', username: 'ubuntu', password: 'login-secret' }
@@ -353,7 +353,7 @@ test('the routes read and write the file for the browser and answer a refusal wi
     throw new Error('a host that could not be registered')
   })
   // The connection keeps one route per path: reading and writing the file share it.
-  assert.deepEqual([...web.routes.keys()].sort(), [HOSTS_ROUTE, HOSTS_TEMPLATE_ROUTE, HOSTS_TEST_ROUTE, HOSTS_TEXT_ROUTE].sort())
+  assert.deepEqual([...web.routes.keys()].sort(), [HOSTS_ROUTE, HOSTS_TEMPLATE_ROUTE, HOSTS_TEST_ROUTE, HOSTS_TEXT_ROUTE, HOSTS_TRUST_ROUTE].sort())
   // A route that does not name how its body arrives is read as a stream, which a GET cannot be.
   for (const route of web.routes.values()) assert.equal(route.requestBody, 'buffered', route.path)
   const hosts = web.routes.get(HOSTS_ROUTE)
@@ -362,6 +362,8 @@ test('the routes read and write the file for the browser and answer a refusal wi
   assert.deepEqual([...template.methods], ['GET'])
   const testRoute = web.routes.get(HOSTS_TEST_ROUTE)
   assert.deepEqual([...testRoute.methods], ['POST'])
+  const trustRoute = web.routes.get(HOSTS_TRUST_ROUTE)
+  assert.deepEqual([...trustRoute.methods], ['POST'])
 
   const read = await call(hosts)
   assert.equal(read.status, 200)

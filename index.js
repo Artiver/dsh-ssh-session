@@ -62,6 +62,7 @@ export function resolveConfig(raw = {}, { env = process.env, home = homedir() } 
     hostsRescanMs: 0,
     knownHostsFile: join(directory, 'known-hosts.json'),
     hostKeyPolicy: 'tofu',
+    autoTrustHostKey: false,
     approval: 'never',
     cols: 160,
     rows: 40,
@@ -84,6 +85,7 @@ export function resolveConfig(raw = {}, { env = process.env, home = homedir() } 
   config.hostsFile = resolve(directory, expandHome(config.hostsFile, home))
   config.knownHostsFile = resolve(directory, expandHome(config.knownHostsFile, home))
   if (config.hostKeyPolicy !== 'tofu' && config.hostKeyPolicy !== 'strict') throw new Error('ssh-session: hostKeyPolicy must be "tofu" or "strict"')
+  if (typeof config.autoTrustHostKey !== 'boolean') throw new Error('ssh-session: autoTrustHostKey must be a boolean')
   if (config.approval !== 'always' && config.approval !== 'never') throw new Error('ssh-session: approval must be "always" or "never"')
   for (const field of POSITIVE_INTEGERS) {
     if (!Number.isSafeInteger(config[field]) || config[field] < 0 || (field !== 'hostsRescanMs' && config[field] === 0)) {
@@ -134,6 +136,40 @@ async function requestApproval(ctx, agent, reason, signal, toolName = 'terminal_
 }
 
 /**
+ * Ask the person to confirm a changed or unknown host key during a running
+ * session or transfer. The built-in approval prompt is used so the request is
+ * user-only, cancellable, localized, and recorded in the session's audit log.
+ * @param ctx - plugin context.
+ * @param agent - the agent whose tool call hit the host key change.
+ * @param alias - configured host alias shown to the person.
+ * @param error - the host-key refusal with the old and new fingerprints.
+ * @param signal - cancellation of the connection attempt.
+ * @param toolName - tool that is connecting.
+ * @returns whether the person trusted the new key.
+ */
+async function requestHostKeyTrust(ctx, agent, alias, error, signal, toolName) {
+  const approval = ctx.get('approval')
+  if (approval === undefined) return false
+  const previous = typeof error.previous === 'string' ? error.previous : null
+  const presented = typeof error.presented === 'string' ? error.presented : ''
+  const target = typeof error.key === 'string' && error.key !== '' ? ` (${error.key})` : ''
+  const reason = previous === null
+    ? `Trust the SSH host key of "${alias}"${target}? It is not in the trusted list yet. Current fingerprint: ${presented}. Trust it only if this is the host you are connecting to.`
+    : `The SSH host key of "${alias}"${target} changed. Recorded fingerprint: ${previous}. Current fingerprint: ${presented}. Trust the new key only if you updated or reinstalled this host.`
+  const zhReason = previous === null
+    ? `是否信任 SSH 主机 "${alias}"${target} 的主机密钥？它还没有被信任。当前指纹：${presented}。只有确认这是你要连接的主机时才信任。`
+    : `SSH 主机 "${alias}"${target} 的主机密钥已经变化。原指纹：${previous}。当前指纹：${presented}。只有在你更新或重装过这台主机时才信任新指纹。`
+  const outcome = await approval.request({
+    agent,
+    toolName,
+    reason,
+    displayReason: { en: reason, zh: zhReason },
+    signal,
+  })
+  return outcome === 'allowed-once'
+}
+
+/**
  * Register one backend per configured alias and the model guidance. The guidance
  * text is resolved before each model step, and that is when the host file is
  * checked for changes, so an edit applies without reloading the plugin and
@@ -162,6 +198,7 @@ export function apply(ctx, raw = {}) {
       live.add(session)
       session.closed?.then(() => live.delete(session))
     },
+    confirmHostKey: (agent, alias, error, signal, toolName) => requestHostKeyTrust(ctx, agent, alias, error, signal, toolName),
     ...config.approval === 'always'
       ? { approve: (agent, reason, signal, toolName) => requestApproval(ctx, agent, reason, signal, toolName) }
       : {},
@@ -170,6 +207,7 @@ export function apply(ctx, raw = {}) {
     config,
     workingDirectory: ctx.workingDirectory,
     approve: services.approve,
+    confirmHostKey: services.confirmHostKey,
   })) {
     ctx.effect(() => ctx.tools.register(tool), `ssh-session.tool(${tool.name})`)
   }

@@ -292,6 +292,13 @@ test('a changed host key is refused and a strict policy refuses unknown hosts', 
     /host key is not trusted/,
   )
   assert.deepEqual(second.log, [])
+  // The global auto-trust setting accepts the changed key, records it and connects.
+  const automatic = await openChannelSession(
+    { ...config, autoTrustHostKey: true },
+    loadEntry(config.hostsFile, 'fake'),
+  )
+  await automatic.close('test done')
+  assert.ok(second.log.some(([kind]) => kind === 'su' || kind === 'shell'))
 })
 
 test('when the shell does not accept the marker setup, the session cancels the pending line and starts at a prompt', async (t) => {

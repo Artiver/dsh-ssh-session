@@ -69,6 +69,7 @@ test('the configuration defaults match the documented timings and transfer budge
   const config = resolveConfig({}, { env: {}, home: HOME })
   assert.equal(config.hostsRescanMs, 0)
   assert.equal(config.hostKeyPolicy, 'tofu')
+  assert.equal(config.autoTrustHostKey, false)
   assert.equal(config.approval, 'never')
   assert.equal(config.cols, 160)
   assert.equal(config.rows, 40)
@@ -84,11 +85,12 @@ test('the configuration defaults match the documented timings and transfer budge
   assert.equal(config.transferTimeoutMs, 600_000)
   assert.equal(config.promptMarker, true)
   // Options given are kept, including a zero hostsRescanMs (the default).
-  const tuned = resolveConfig({ hostsRescanMs: 0, transferTimeoutMs: 5_000, promptMarker: false, approval: 'always', hostKeyPolicy: 'strict' }, { env: {}, home: HOME })
+  const tuned = resolveConfig({ hostsRescanMs: 0, transferTimeoutMs: 5_000, promptMarker: false, approval: 'always', hostKeyPolicy: 'strict', autoTrustHostKey: true }, { env: {}, home: HOME })
   assert.equal(tuned.transferTimeoutMs, 5_000)
   assert.equal(tuned.promptMarker, false)
   assert.equal(tuned.approval, 'always')
   assert.equal(tuned.hostKeyPolicy, 'strict')
+  assert.equal(tuned.autoTrustHostKey, true)
 })
 
 test('the configuration refuses values that could not work and names the field', () => {
@@ -99,6 +101,7 @@ test('the configuration refuses values that could not work and names the field',
     }
   }
   assert.throws(() => resolveConfig({ hostKeyPolicy: 'accept-all' }, options), /hostKeyPolicy must be "tofu" or "strict"/)
+  assert.throws(() => resolveConfig({ autoTrustHostKey: 'yes' }, options), /autoTrustHostKey must be a boolean/)
   assert.throws(() => resolveConfig({ approval: 'sometimes' }, options), /approval must be "always" or "never"/)
   for (const field of [
     'hostsRescanMs', 'connectTimeoutMs', 'suPromptTimeoutMs', 'promptTailGraceMs', 'idleSilenceMs',

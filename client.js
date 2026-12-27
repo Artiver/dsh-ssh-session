@@ -52,6 +52,8 @@ window.__ModuleLoader__.load({
     const DATA_DELETE_ROUTE = 'api/ssh-session.data.delete'
     /** The Host route that tests one draft host entry and runs id on it. */
     const HOSTS_TEST_ROUTE = 'api/ssh-session.hosts.test'
+    /** The Host route that confirms a new host key shown by a failed test. */
+    const HOSTS_TRUST_ROUTE = 'api/ssh-session.hosts.trust'
     /** How long the Test button waits: connect, su and the command each have their own deadline. */
     const TEST_TIMEOUT_MS = 90_000
 
@@ -94,6 +96,12 @@ window.__ModuleLoader__.load({
       testHostUntitled: '测试这台主机的连通性',
       tested: '连接成功，id：{output}',
       testFailed: '连接失败：{detail}',
+      hostKeyChanged: '主机指纹与首次连接时记录的不同。原指纹：{previous}；当前指纹：{presented}。确认这是你刚更新或重装的主机后，再信任新指纹。',
+      hostKeyUnknown: '严格信任策略下这台主机还没有被信任。当前指纹：{presented}。确认这是你要连接的主机后，再信任此指纹。',
+      hostKeyTrusted: '已信任主机指纹 {fingerprint}，现在可以重新连接。',
+      hostKeyConflict: '主机指纹在测试后又发生了变化，请重新测试后再确认。',
+      hostKeyWriteFailed: '无法写入信任库（{detail}）。',
+      trustHostKey: '信任主机指纹',
       copied: '已复制为 {name}，保存后才会写入文件。',
       removed: '已从列表移除主机 {name}，保存后才会改动文件。',
       removedUntitled: '已从列表移除这台主机，保存后才会改动文件。',
@@ -239,6 +247,12 @@ window.__ModuleLoader__.load({
       testHostUntitled: 'Test the connection to this host',
       tested: 'Connected; id: {output}',
       testFailed: 'Connection failed: {detail}',
+      hostKeyChanged: 'The host key differs from the one recorded on the first connection. Recorded: {previous}; current: {presented}. If you updated or reinstalled this host, confirm that you trust the new key.',
+      hostKeyUnknown: 'The strict trust policy does not trust this host yet. Current fingerprint: {presented}. Confirm that this is the host you want to reach before trusting it.',
+      hostKeyTrusted: 'Trusted the host key {fingerprint}. You can connect again now.',
+      hostKeyConflict: 'The host key changed again after the test. Test the connection again before trusting it.',
+      hostKeyWriteFailed: 'The trust store could not be written ({detail}).',
+      trustHostKey: 'Trust host key',
       copied: 'Copied as {name}. It is written to the file when you save.',
       removed: 'Removed host {name} from the list. The file changes only when you save.',
       removedUntitled: 'Removed this host from the list. The file changes only when you save.',
@@ -719,6 +733,27 @@ ${BUTTON_CSS}
       copied: { key: 'copied', params: (message) => ({ name: message.name ?? '' }), notice: { level: 'status', auto: true, clearOn: 'edit' } },
       tested: { key: 'tested', params: (message) => ({ output: message.output ?? '' }), notice: { level: 'status', clearOn: 'edit' } },
       testFailed: { key: 'testFailed', params: (message) => ({ detail: message.detail ?? '' }), notice: { level: 'alert', clearOn: 'edit' } },
+      hostKeyChanged: {
+        key: 'hostKeyChanged',
+        params: (message) => ({ previous: message.hostKey?.previous ?? '', presented: message.hostKey?.presented ?? '' }),
+        notice: { level: 'alert', clearOn: 'edit' },
+      },
+      hostKeyUnknown: {
+        key: 'hostKeyUnknown',
+        params: (message) => ({ presented: message.hostKey?.presented ?? '' }),
+        notice: { level: 'alert', clearOn: 'edit' },
+      },
+      hostKeyTrusted: {
+        key: 'hostKeyTrusted',
+        params: (message) => ({ fingerprint: message.fingerprint ?? '' }),
+        notice: { level: 'status', auto: true, clearOn: 'edit' },
+      },
+      hostKeyConflict: { key: 'hostKeyConflict', params: () => ({}), notice: { level: 'alert', clearOn: 'action' } },
+      hostKeyWriteFailed: {
+        key: 'hostKeyWriteFailed',
+        params: (message) => ({ detail: message.detail ?? '' }),
+        notice: { level: 'alert', clearOn: 'action' },
+      },
       changed: { key: 'changed', params: () => ({}), notice: { level: 'alert', clearOn: 'action' } },
       invalid: { key: 'invalid', params: (message) => ({ n: message.count }), notice: { level: 'alert', auto: true, clearOn: 'edit' } },
       removed: { key: (message) => (message.name === '' ? 'removedUntitled' : 'removed'), params: (message) => ({ name: message.name }), notice: { level: 'status', clearOn: 'action' } },
@@ -766,7 +801,7 @@ ${BUTTON_CSS}
     const noticeOf = (code, extra = {}) => ({ code, ...(MESSAGES[code]?.notice ?? {}), ...extra })
 
     /** The state the editor starts from, and returns to while it reads the file. */
-    const INITIAL = { status: 'loading', snapshot: null, drafts: [], baseline: '', problems: [], rawText: '', notice: null, busy: false, fresh: 0, shown: {}, editing: {}, testing: {}, removed: null, focus: null, serial: 0 }
+    const INITIAL = { status: 'loading', snapshot: null, drafts: [], baseline: '', problems: [], rawText: '', notice: null, busy: false, fresh: 0, shown: {}, editing: {}, testing: {}, trusting: false, removed: null, focus: null, serial: 0 }
 
     /**
      * The state that asks for the focus to be on one control of the page, the
@@ -964,7 +999,7 @@ ${BUTTON_CSS}
         case 'askReload': return state.status !== 'ready' ? state : focusOn({ ...state, notice: noticeOf('confirmReload') }, 'dsh-ssh-keep')
         // The question was answered with "keep editing": the focus returns to the control that asked.
         case 'resume': return focusOn({ ...state, notice: null }, 'dsh-ssh-reload')
-        case 'testStart': return { ...state, testing: { ...state.testing, [action.key]: true }, notice: null }
+        case 'testStart': return { ...state, testing: { ...state.testing, [action.key]: true }, trusting: false, notice: null }
         case 'testDone': {
           const testing = { ...state.testing }
           delete testing[action.key]
@@ -988,13 +1023,44 @@ ${BUTTON_CSS}
               notice: noticeOf('invalid', { count: invalid.length }),
             }
           }
-          const code = { 'test-failed': 'testFailed', network: 'network', unreadable: 'unreadable', http: 'http' }[answer.code] ?? 'testFailed'
+          const code = {
+            'test-failed': 'testFailed', network: 'network', unreadable: 'unreadable', http: 'http',
+            'host-key-changed': 'hostKeyChanged', 'host-key-unknown': 'hostKeyUnknown',
+          }[answer.code] ?? 'testFailed'
+          const hostKey = code === 'hostKeyChanged' || code === 'hostKeyUnknown'
+            ? {
+              previous: typeof answer.hostKey?.previous === 'string' ? answer.hostKey.previous : null,
+              presented: typeof answer.hostKey?.presented === 'string' ? answer.hostKey.presented : '',
+            }
+            : undefined
           return {
             ...state,
             testing,
             notice: noticeOf(code, {
               detail: typeof answer.detail === 'string' && answer.detail !== '' ? answer.detail : String(answer.code ?? ''),
               status: typeof answer.status === 'number' ? answer.status : undefined,
+              ...(hostKey === undefined ? {} : { hostKey, entry: action.entry }),
+            }),
+          }
+        }
+        case 'trustStart': return state.notice === null ? state : { ...state, trusting: true }
+        case 'trustDone': {
+          if (action.answer?.ok === true) {
+            const fingerprint = typeof action.answer.value?.fingerprint === 'string'
+              ? action.answer.value.fingerprint
+              : state.notice?.hostKey?.presented ?? ''
+            return { ...state, trusting: false, notice: noticeOf('hostKeyTrusted', { fingerprint }) }
+          }
+          const code = {
+            'host-key-conflict': 'hostKeyConflict', 'write-failed': 'hostKeyWriteFailed',
+            network: 'network', unreadable: 'unreadable', http: 'http',
+          }[action.answer?.code] ?? 'http'
+          return {
+            ...state,
+            trusting: false,
+            notice: noticeOf(code, {
+              detail: typeof action.answer?.detail === 'string' ? action.answer.detail : undefined,
+              status: typeof action.answer?.status === 'number' ? action.answer.status : undefined,
             }),
           }
         }
@@ -1021,6 +1087,13 @@ ${BUTTON_CSS}
       const raw = ready && !Array.isArray(snapshot.hosts)
       // Text is edited as much as a field is: the raw editor has unsaved changes too.
       const dirty = ready && (raw ? typeof snapshot.text === 'string' && state.rawText !== snapshot.text : fingerprintOf(drafts) !== state.baseline)
+      const shownNotice = notice === null || notice.code === 'removed' ? null : {
+        level: notice.level,
+        auto: notice.auto === true,
+        message: messageOf(notice),
+        confirm: notice.code === 'confirmReload',
+        ...(notice.code === 'hostKeyChanged' || notice.code === 'hostKeyUnknown' ? { trust: true } : {}),
+      }
       return {
         status,
         raw,
@@ -1040,7 +1113,7 @@ ${BUTTON_CSS}
         loading: status === 'loading' ? { key: 'loading', params: {} } : null,
         failure: status === 'failed' ? messageOf({ code: state.failure?.code ?? 'http', detail: state.failure?.detail, status: state.failure?.status }) : null,
         // A removed host is not a notice of its own: its sentence travels with the way back, below.
-        notice: notice === null || notice.code === 'removed' ? null : { level: notice.level, auto: notice.auto === true, message: messageOf(notice), confirm: notice.code === 'confirmReload' },
+        notice: shownNotice,
         // A removed host can be put back until the file is written, whatever else the panel says meanwhile.
         undo: ready && !raw && removed !== null && !busy,
         undoMessage: ready && !raw && removed !== null ? messageOf(noticeOf('removed', { name: removed.draft.alias.trim() })) : null,
@@ -1078,6 +1151,7 @@ ${BUTTON_CSS}
         status: response.status,
         detail: isRecord(value) && typeof value.detail === 'string' ? value.detail : undefined,
         problems: isRecord(value) && Array.isArray(value.problems) ? value.problems : undefined,
+        ...(isRecord(value) && isRecord(value.hostKey) ? { hostKey: value.hostKey } : {}),
       }
     }
 
@@ -1535,10 +1609,10 @@ ${BUTTON_CSS}
     /**
      * The two message regions: good news and the way back in the first, what
      * needs attention in the second. An empty region takes no room.
-     * @param props - `t`, `view`, `say`, and the operation each control runs.
+     * @param props - `t`, `view`, `say`, `trusting`, and the operation each control runs.
      * @returns the two regions.
      */
-    function NoticeBar({ t, view, say, onUndo, onResume, onDiscard }) {
+    function NoticeBar({ t, view, say, trusting, onUndo, onResume, onDiscard, onTrust, onDismiss }) {
       const notice = view.notice
       const goodNews = [
         notice !== null && notice.level === 'status' ? { text: say(notice.message), tone: 'ok' } : null,
@@ -1548,6 +1622,7 @@ ${BUTTON_CSS}
       // A failure to read the file is the alert when no notice is; the two never share the region.
       const alertMessage = notice !== null && notice.level === 'alert' ? say(notice.message) : view.failure ? say(view.failure) : ''
       const confirm = notice?.confirm === true
+      const trust = notice?.trust === true
       return [
         h('div', { key: 'status', className: 'dsh-ssh-notice', 'data-level': 'status', role: 'status' },
           goodNews.length === 0 && !view.undo ? null : h('div', { className: 'dsh-ssh-noticeRow' },
@@ -1558,7 +1633,9 @@ ${BUTTON_CSS}
             alertMessage,
             // The safe answer comes first, in the page and for the keyboard.
             confirm ? h(Button, { id: 'dsh-ssh-keep', onClick: onResume }, t('keepEditing')) : null,
-            confirm ? h(Button, { variant: 'danger', onClick: onDiscard }, t('discardReload')) : null)),
+            confirm ? h(Button, { variant: 'danger', onClick: onDiscard }, t('discardReload')) : null,
+            trust ? h(Button, { id: 'dsh-ssh-trust-cancel', disabled: trusting === true, onClick: onDismiss }, t('dataCancel')) : null,
+            trust ? h(Button, { id: 'dsh-ssh-trust', variant: 'danger', disabled: trusting === true, onClick: onTrust }, t('trustHostKey')) : null)),
       ]
     }
 
@@ -1583,9 +1660,9 @@ ${BUTTON_CSS}
     }
 
     /** The editor page: the form, or the file as text when the form cannot show it. */
-    function HostsEditor({ t, load, save, saveText, template, test }) {
+    function HostsEditor({ t, load, save, saveText, template, test, trust }) {
       const [state, update] = useReducer(reduce, INITIAL)
-      const { status, snapshot, drafts, problems, rawText, busy, shown, testing } = state
+      const { status, snapshot, drafts, problems, rawText, busy, shown, testing, trusting } = state
       const local = localProblemsOf(drafts)
       const view = viewOf(state, local)
       const say = (message) => (message === null || message === undefined ? '' : t(message.key, message.params))
@@ -1741,8 +1818,21 @@ ${BUTTON_CSS}
           return
         }
         update({ type: 'testStart', key: draft.key })
-        const answer = await test({ entry: entryOf(draft) }).catch(() => ({ ok: false, code: 'network' }))
-        update({ type: 'testDone', key: draft.key, answer })
+        const entry = entryOf(draft)
+        const answer = await test({ entry }).catch(() => ({ ok: false, code: 'network' }))
+        update({ type: 'testDone', key: draft.key, answer, entry })
+      }
+      /**
+       * Trust the new host key a failed test reported, then let the person test
+       * the connection again. The confirmation carries the exact fingerprints
+       * shown to them; the Host refuses it if the recorded key moved in between.
+       */
+      const trustPending = async () => {
+        const notice = state.notice
+        if (notice === null || notice.hostKey === undefined || notice.entry === undefined) return
+        update({ type: 'trustStart' })
+        const answer = await trust({ entry: notice.entry, hostKey: notice.hostKey }).catch(() => ({ ok: false, code: 'network' }))
+        update({ type: 'trustDone', answer })
       }
 
       /** The problems of each host, keyed once, so a card does not rescan the whole list for every field. */
@@ -1812,9 +1902,12 @@ ${BUTTON_CSS}
               t,
               view,
               say,
+              trusting,
               onUndo: () => update({ type: 'undo' }),
               onResume: () => update({ type: 'resume' }),
               onDiscard: reload,
+              onTrust: trustPending,
+              onDismiss: () => update({ type: 'notice', notice: null }),
             }),
             body)))
     }
@@ -1867,6 +1960,7 @@ ${BUTTON_CSS}
           saveText: (submission) => call(HOSTS_TEXT_ROUTE, submission),
           template: () => call(HOSTS_TEMPLATE_ROUTE),
           test: (submission) => call(HOSTS_TEST_ROUTE, submission, TEST_TIMEOUT_MS),
+          trust: (submission) => call(HOSTS_TRUST_ROUTE, submission),
         }
         // The editor is a global panel: the sidebar entry below selects this exact key in the central column.
         ctx.effect(() => ctx.slots.inject('main', () => ctx.slots.register({

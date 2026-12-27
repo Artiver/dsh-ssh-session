@@ -25,4 +25,6 @@
           name: '@deepseek-ai/dsh-tool-terminal'
         - id: ssh-session-backend
           name: 'dsh-ssh-session'
+          # Set autoTrustHostKey: true to accept changed or unknown host keys
+          # automatically; only use this in a trusted environment.
           config: {}
