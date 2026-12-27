@@ -7,8 +7,10 @@
  * the Session's sandbox mode does not apply. Connection details and passwords
  * stay in the host file; only aliases reach the model.
  *
- * It imports nothing from the DSH installation: services arrive through
- * `inject`, and the six tools are the shipped `dsh-tool-terminal` plugin row.
+ * It imports no DSH service package: services arrive through `inject`, and the
+ * six tools are the shipped `dsh-tool-terminal` plugin row. The only DSH
+ * package it imports is the pure-JavaScript Schemastery schema builder, used to
+ * declare the live plugin configuration field.
  *
  * The host file and the trust store live under the harness home, in the
  * package's own directory below it (`$DSH_HOME/dsh-ssh-session` by default),
@@ -22,6 +24,7 @@
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import Schema from '@deepseek-ai/schemastery'
 import { SshBackend } from './lib/ssh/backend.js'
 import { registerDataRoutes } from './lib/web/data-cleanup.js'
 import { registerHostRoutes } from './lib/web/host-editor.js'
@@ -33,6 +36,13 @@ import { createTransferTools } from './lib/transfer/tools.js'
 export const name = 'ssh-session'
 /** The terminal registry that receives the backends, the tool registry, the workspace service, and the prompt sections. */
 export const inject = ['terminals', 'systemPrompt', 'tools', 'workingDirectory']
+/**
+ * Plugin config schema. `autoTrustHostKey` is volatile: the plugin's Settings
+ * card edits it live, and every new connection reads its current value.
+ */
+export const Config = Schema.object({
+  autoTrustHostKey: Schema.boolean().default(false).volatile(),
+})
 
 const POSITIVE_INTEGERS = [
   'hostsRescanMs', 'connectTimeoutMs', 'suPromptTimeoutMs',
@@ -57,6 +67,14 @@ const POSITIVE_INTEGERS = [
  */
 export function resolveConfig(raw = {}, { env = process.env, home = homedir() } = {}) {
   const directory = dataDirectory(env, home)
+  // Cordis hands a volatile Config field to apply() as a stable reference; direct
+  // callers and tests pass the plain value. Normalize only for validation/defaults.
+  const input = {
+    ...raw,
+    ...(typeof raw.autoTrustHostKey?.get === 'function'
+      ? { autoTrustHostKey: raw.autoTrustHostKey.get() }
+      : {}),
+  }
   const config = {
     hostsFile: join(directory, 'ssh-hosts.json'),
     hostsRescanMs: 0,
@@ -77,7 +95,7 @@ export function resolveConfig(raw = {}, { env = process.env, home = homedir() } 
     scrollbackMaxBytes: 1_048_576,
     transferTimeoutMs: 600_000,
     promptMarker: true,
-    ...raw,
+    ...input,
   }
   for (const field of ['hostsFile', 'knownHostsFile']) {
     if (typeof config[field] !== 'string' || config[field].trim() === '') throw new Error(`ssh-session: ${field} must be a non-empty path`)
@@ -180,6 +198,16 @@ async function requestHostKeyTrust(ctx, agent, alias, error, signal, toolName) {
 export function apply(ctx, raw = {}) {
   const here = dirname(fileURLToPath(import.meta.url))
   const config = resolveConfig(raw)
+  // A volatile field arrives as a stable reference updated in place by the
+  // Loader; expose its current value on every read so connections follow the setting.
+  const autoTrustHostKey = raw?.autoTrustHostKey
+  if (typeof autoTrustHostKey?.get === 'function') {
+    Object.defineProperty(config, 'autoTrustHostKey', {
+      configurable: true,
+      enumerable: true,
+      get: () => autoTrustHostKey.get() === true,
+    })
+  }
   config.moduleDirs = [
     join(here, 'node_modules'),
     process.env.DSH_PROFILE_DIR === undefined ? undefined : join(process.env.DSH_PROFILE_DIR, 'node_modules'),

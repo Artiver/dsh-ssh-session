@@ -118,6 +118,36 @@ test('applying registers a dictionary for both languages, the editor page and it
   assert.equal(typeof cleanup.component, 'function')
 })
 
+test('the plugin Settings tab edits autoTrustHostKey through the live config form', async () => {
+  const ctx = context()
+  const writes = []
+  const form = {
+    set: (field, value) => {
+      writes.push([field, value])
+      return Promise.resolve(true)
+    },
+  }
+  ctx.configForms = {
+    get: (namespace) => {
+      assert.equal(namespace, 'ssh-session-backend')
+      return form
+    },
+  }
+  ctx.inject = (services, callback) => {
+    assert.deepEqual(services, ['configForms'])
+    callback({ configForms: ctx.configForms, slots: ctx.slots, effect: ctx.effect })
+  }
+  plugin.apply(ctx)
+  const entry = ctx.entries.find(({ options }) => options.name === 'plugins.bundle.config')
+  assert.ok(entry)
+  assert.equal(entry.options.key, 'dsh-ssh-session')
+  assert.equal(entry.options.locale, 'sshSession')
+  const face = entry.options.inject()
+  assert.equal(face.hooks.autoTrust, form)
+  assert.equal(await face.setAutoTrust(true), true)
+  assert.deepEqual(writes, [['autoTrustHostKey', true]])
+})
+
 test('the template the panel offers is fetched from the Host route', async () => {
   const ctx = context()
   plugin.apply(ctx)

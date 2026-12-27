@@ -363,6 +363,20 @@ test('autoTrustHostKey connects after a host update without asking approval', as
   await session.close('test done')
 })
 
+test('autoTrustHostKey reads a volatile config reference without remounting the plugin', (t) => {
+  let enabled = false
+  const ref = { get: () => enabled }
+  const { ctx, config, state } = harness(t)
+  writeLater(config.hostsFile, hostTable(['nas']))
+  apply(ctx, { ...config, autoTrustHostKey: ref })
+  const backend = state.backends[0]
+  assert.equal(backend.config.autoTrustHostKey, false)
+  enabled = true
+  assert.equal(backend.config.autoTrustHostKey, true)
+  enabled = false
+  assert.equal(backend.config.autoTrustHostKey, false)
+})
+
 test('the plugin exports the services it waits for', async () => {
   const module = await import('../index.js')
   assert.deepEqual([...module.inject].sort(), ['systemPrompt', 'terminals', 'tools', 'workingDirectory'])

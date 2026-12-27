@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { join, resolve, sep } from 'node:path'
 import { dataDirectory, expandHome, resolveDshHome } from '../lib/paths.js'
-import { resolveConfig } from '../index.js'
+import { Config, resolveConfig } from '../index.js'
 
 /** An absolute path that exists on this platform only as a name. */
 const HOME = resolve('/home/user')
@@ -91,6 +91,18 @@ test('the configuration defaults match the documented timings and transfer budge
   assert.equal(tuned.approval, 'always')
   assert.equal(tuned.hostKeyPolicy, 'strict')
   assert.equal(tuned.autoTrustHostKey, true)
+})
+
+test('the plugin Config schema validates autoTrustHostKey as a live field', () => {
+  const parsed = Config['~standard'].validate({ autoTrustHostKey: true, hostsFile: 'hosts.json' })
+  assert.equal('issues' in parsed, false)
+  assert.equal(parsed.value.autoTrustHostKey.get(), true)
+  // Unknown existing config fields stay in the resolved config for resolveConfig to handle.
+  assert.equal(parsed.value.hostsFile, 'hosts.json')
+  const rejected = Config['~standard'].validate({ autoTrustHostKey: 'yes' })
+  assert.ok(Array.isArray(rejected.issues) && rejected.issues.length > 0)
+  // A volatile reference passed directly to resolveConfig is read like a plain value.
+  assert.equal(resolveConfig({ autoTrustHostKey: { get: () => true } }, { env: {}, home: HOME }).autoTrustHostKey, true)
 })
 
 test('the configuration refuses values that could not work and names the field', () => {

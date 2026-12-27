@@ -31,10 +31,11 @@
   },
   "engines": {
     "node": ">=24.9.0",
-    "dsh": ">=0.2.2-rc.5"
+    "dsh": "^0.4.0-rc.1"
   },
   "dependencies": {
     "@electerm/ssh2": "^1.25.1",
+    "@deepseek-ai/schemastery": "~3.21.0",
     "socks": "^2.8.11"
   },
   "dsh": {
@@ -42,7 +43,10 @@
       "patch": "./cordis.patch.yml"
     },
     "client": {
-      "platform": "web"
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
     }
   },
   "keywords": [

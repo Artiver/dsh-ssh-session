@@ -18,7 +18,7 @@ dsh-ssh-session（Host 插件）        为每个主机别名注册一个 ssh/<�
 - 会话的工作目录、环境变量和运行中的进程在多次工具调用之间保持。
 - 不打开本地终端，屏幕上不会出现任何内容。远端的输出只通过工具结果交给模型。
 - 会话开始时，插件在远端 shell 里设置一行不可见的提示符标记（bash、zsh 生效），因此模型发送命令后能及时得到“已回到提示符”（`stdin_read`）。远端 shell 不支持时，按输出静默判断，结果为 `inferred_idle`。
-- 插件不在运行时 import 任何 DSH 包：服务通过 `inject` 取得，工具来自随附的 `@deepseek-ai/dsh-tool-terminal` 插件行。
+- 插件不 import DSH 服务包：服务通过 `inject` 取得，工具来自随附的 `@deepseek-ai/dsh-tool-terminal` 插件行；只用纯 JavaScript 的 `@deepseek-ai/schemastery` 声明可在插件详情页编辑的配置字段。
 - 带有 Web 界面时，左侧栏有一个 **SSH 主机** 入口，打开后是主机编辑器（`client.js`）。它通过 Host 进程的专用路由读写主机文件，模型没有浏览器的凭据，访问不了这些路由。
 - 卸载插件不会删除 `$DSH_HOME/dsh-ssh-session`。插件详情页里 **卸载** 按钮旁边有 **删除数据**，确认后删除整个数据目录；DSH 的卸载流程不会调用插件，所以这个确认框只能放在卸载按钮前面。
 
@@ -26,12 +26,12 @@ dsh-ssh-session（Host 插件）        为每个主机别名注册一个 ssh/<�
 
 ### 准备
 
-- DSH `0.2.2-rc.5`。接口按这个版本编写并验证，其他版本尚未验证。`package.json` 的 `engines.dsh` 把可加载的 DSH 版本限定为 `>=0.2.2-rc.5`，即 `0.2.2-rc.5` 及之后的所有版本（含预发布版本）；低于这个版本的 DSH 会拒绝加载本插件。
+- DSH `0.4.0-rc.1`。接口按这个版本编写并验证，其他版本尚未验证。`package.json` 的 `engines.dsh` 把可加载的 DSH 版本限定为 `^0.4.0-rc.1`，即从 `0.4.0-rc.1` 起的 `0.4.x` 版本（含预发布版本）；低于这个版本的 DSH 或 `0.5` 及更高版本会拒绝加载本插件。
 - Node.js 24.9 或更高版本，这是 DSH 自身的要求。
 
 ### 从 npm 安装（推荐）
 
-包名是 `dsh-ssh-session`。运行依赖 `@electerm/ssh2`、`socks` 及其依赖由 pnpm 在安装时自动下载，插件包本身不包含 `node_modules`：
+包名是 `dsh-ssh-session`。运行依赖 `@electerm/ssh2`、`socks`、`@deepseek-ai/schemastery` 及其依赖由 pnpm 在安装时自动下载，插件包本身不包含 `node_modules`：
 
 ```sh
 dsh plugin --profile web add dsh-ssh-session
@@ -39,7 +39,7 @@ dsh plugin --profile web add dsh-ssh-session
 
 把 `web` 换成你实际使用的 profile 名。DSH Desktop 的 profile 由应用管理，直接在 **插件 → 添加插件** 里输入 `dsh-ssh-session` 安装。
 
-**安装不需要批准任何构建脚本。** 运行依赖是 `@electerm/ssh2`（`ssh2` 的纯 JavaScript 分支，去掉了上游可选的 `cpu-features` 原生加速模块和 `install` 脚本）和 `socks`（纯 JavaScript 的 SOCKS5 客户端）。两者及其依赖全部是纯 JS 包，没有 `install`/`postinstall` 脚本，pnpm 因此不需要执行任何依赖的构建脚本——不会出现 **Allow these scripts and retry** 提示，也不会调用 node-gyp 去下载 Node 头文件、寻找 Visual Studio 再失败退出；本机不需要 C++ 编译器或 Python，安装只是下载并解压纯 JS 包。
+**安装不需要批准任何构建脚本。** 运行依赖是 `@electerm/ssh2`（`ssh2` 的纯 JavaScript 分支，去掉了上游可选的 `cpu-features` 原生加速模块和 `install` 脚本）、`socks`（纯 JavaScript 的 SOCKS5 客户端）和 `@deepseek-ai/schemastery`（纯 JavaScript 的配置 schema 校验器）。它们及其依赖全部是纯 JS 包，没有 `install`/`postinstall` 脚本，pnpm 因此不需要执行任何依赖的构建脚本——不会出现 **Allow these scripts and retry** 提示，也不会调用 node-gyp 去下载 Node 头文件、寻找 Visual Studio 再失败退出；本机不需要 C++ 编译器或 Python，安装只是下载并解压纯 JS 包。
 
 ### 从安装包或目录安装（离线）
 
@@ -55,7 +55,7 @@ dsh plugin --profile web add dsh-ssh-session
 
 ### 关于依赖
 
-- 从 npm 安装时，`package.json` 的 `dependencies` 由 pnpm 安装，插件包只包含源码和资源（`npm pack` 约 69 kB）。`@electerm/ssh2`、`socks` 及其依赖全部是纯 JavaScript 包，没有任何 `install`/`postinstall` 脚本。
+- 从 npm 安装时，`package.json` 的 `dependencies` 由 pnpm 安装，插件包只包含源码和资源（`npm pack` 约 69 kB）。`@electerm/ssh2`、`socks`、`@deepseek-ai/schemastery` 及其依赖全部是纯 JavaScript 包，没有任何 `install`/`postinstall` 脚本。
 - 以本地目录或 zip 方式添加的 bundle 是按链接安装的，DSH 不会为它安装依赖，所以这种安装包里直接带有 `node_modules`。
 
 ### 打包
@@ -233,13 +233,15 @@ DSH 没有“插件卸载时执行”的钩子：`remove_bundle` 先停用并卸
 
 ## 配置项
 
+插件详情页的 **设置** 标签提供 **自动信任主机指纹** 开关，对应下表的 `autoTrustHostKey`。切换后写入当前 profile 的配置并立即生效，不需要重启插件，也不会关闭已有会话。
+
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
 | `hostsFile` | `$DSH_HOME/dsh-ssh-session/ssh-hosts.json` | 主机文件路径，相对路径相对于这个数据目录 |
 | `hostsRescanMs` | `0` | 可选的定时检查间隔（毫秒）。默认只按需检查；填正数时另外每隔这段时间检查一次主机文件 |
 | `approval` | `never` | `always` 时每个会话打开前以及每次文件上传/下载前先询问用户 |
 | `hostKeyPolicy` | `tofu` | 首次连接记录主机指纹；`strict` 拒绝未知主机。指纹变化默认拒绝，需在 **SSH 主机** 面板或运行时审批弹窗确认新指纹后才会更新；设置 `autoTrustHostKey` 可自动信任 |
-| `autoTrustHostKey` | `false` | 为 `true` 时自动信任并记录主机指纹：首次连接、指纹变化以及 `strict` 下的未知主机都会直接更新信任库，不弹窗也不拒绝。这会绕过主机指纹校验，只应在可信环境中使用 |
+| `autoTrustHostKey` | `false` | 为 `true` 时自动信任并记录主机指纹：首次连接、指纹变化以及 `strict` 下的未知主机都会直接更新信任库，不弹窗也不拒绝。可在插件详情页的 **设置** 标签中切换；这会绕过主机指纹校验，只应在可信环境中使用 |
 | `knownHostsFile` | `$DSH_HOME/dsh-ssh-session/known-hosts.json` | 信任库，相对路径的规则同上 |
 | `cols`、`rows` | `160`、`40` | 远端终端的大小 |
 | `connectTimeoutMs`、`suPromptTimeoutMs` | `20000`、`30000` | 连接超时（配置了代理时包含代理拨号和 SSH 握手）、等待 `su` 密码提示的时限 |

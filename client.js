@@ -47,6 +47,8 @@ window.__ModuleLoader__.load({
     const RAW_REASONS = { 'not-json': 'notJson', 'no-hosts-record': 'noHostsRecord', 'entry-not-object': 'entryNotObject' }
     /** The package name of this plugin: the detail page the data cleanup belongs to. */
     const PLUGIN_PACKAGE = 'dsh-ssh-session'
+    /** The Host config row whose `autoTrustHostKey` field the Settings tab edits. */
+    const SETTINGS_NAMESPACE = 'ssh-session-backend'
     /** The Host routes that describe and delete the data directory, in browser-relative form. */
     const DATA_ROUTE = 'api/ssh-session.data'
     const DATA_DELETE_ROUTE = 'api/ssh-session.data.delete'
@@ -102,6 +104,12 @@ window.__ModuleLoader__.load({
       hostKeyConflict: '主机指纹在测试后又发生了变化，请重新测试后再确认。',
       hostKeyWriteFailed: '无法写入信任库（{detail}）。',
       trustHostKey: '信任主机指纹',
+      settingsTitle: '自动信任主机指纹',
+      settingsDescription: '开启后，首次连接、主机指纹变化以及严格策略下的未知主机都会自动信任并更新信任库，不再弹窗或拒绝。这会绕过主机指纹校验，只应在可信环境中使用。',
+      settingsLoading: '正在读取设置…',
+      settingsUnavailable: '当前 DSH 无法提供插件设置。',
+      settingsReadOnly: '当前部署不能修改设置。',
+      settingsSaveFailed: '保存失败，请重试。',
       copied: '已复制为 {name}，保存后才会写入文件。',
       removed: '已从列表移除主机 {name}，保存后才会改动文件。',
       removedUntitled: '已从列表移除这台主机，保存后才会改动文件。',
@@ -253,6 +261,12 @@ window.__ModuleLoader__.load({
       hostKeyConflict: 'The host key changed again after the test. Test the connection again before trusting it.',
       hostKeyWriteFailed: 'The trust store could not be written ({detail}).',
       trustHostKey: 'Trust host key',
+      settingsTitle: 'Automatically trust host keys',
+      settingsDescription: 'When enabled, first contacts, changed host keys, and unknown hosts under the strict policy are trusted and recorded automatically without prompts or rejections. This bypasses host-key verification and is only for trusted environments.',
+      settingsLoading: 'Reading settings…',
+      settingsUnavailable: 'Plugin settings are not available in this DSH deployment.',
+      settingsReadOnly: 'Settings cannot be changed in this deployment.',
+      settingsSaveFailed: 'Could not save. Please try again.',
       copied: 'Copied as {name}. It is written to the file when you save.',
       removed: 'Removed host {name} from the list. The file changes only when you save.',
       removedUntitled: 'Removed this host from the list. The file changes only when you save.',
@@ -371,6 +385,23 @@ window.__ModuleLoader__.load({
 @media (hover: hover){
 .dsh-ssh-button:hover:not(:disabled),.dsh-ssh-dataTrigger:hover,.dsh-ssh-dataButton:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-solid,var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2)))}
 }
+`.trim()
+
+    /** Styles of the plugin's Settings tab card; the plugin manager page does not load the editor's CSS. */
+    const SETTINGS_CSS = `
+.dsh-ssh-settings{display:flex;flex-direction:column;max-width:720px}
+.dsh-ssh-settingsRow{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;padding:16px 0;border-bottom:0.5px solid var(--dsw-alias-border-l2)}
+.dsh-ssh-settingsText{display:flex;flex-direction:column;gap:4px;min-width:0}
+.dsh-ssh-settingsTitle{font-size:14px;line-height:20px;font-weight:500}
+.dsh-ssh-settingsNote,.dsh-ssh-settingsError{margin:0;font-size:12px;line-height:18px}
+.dsh-ssh-settingsNote{color:var(--dsw-alias-label-secondary)}
+.dsh-ssh-settingsError{color:var(--dsw-alias-state-error-primary)}
+.dsh-ssh-settingsSwitch{appearance:none;flex:none;position:relative;box-sizing:border-box;width:36px;height:20px;margin:2px 0 0;border:0;border-radius:999px;background:var(--dsw-alias-border-l3,var(--dsw-alias-border-l2));cursor:pointer;transition:background .15s ease}
+.dsh-ssh-settingsSwitch::after{content:'';position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--dsw-alias-label-primary-foreground,#fff);transition:transform .15s ease}
+.dsh-ssh-settingsSwitch:checked{background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary))}
+.dsh-ssh-settingsSwitch:checked::after{transform:translateX(16px)}
+.dsh-ssh-settingsSwitch:disabled{opacity:.5;cursor:default}
+.dsh-ssh-settingsSwitch:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary));outline-offset:2px}
 `.trim()
 
     /** Class names carry a prefix, so they cannot meet those of the page; colors come from the theme's tokens. */
@@ -1411,6 +1442,49 @@ ${BUTTON_CSS}
     }
 
     /**
+     * The plugin Settings tab card: edits the live `autoTrustHostKey` field of
+     * the Host config row through `configForms`, so the setting applies without
+     * remounting the plugin or closing its sessions.
+     * @param props - the injected form hook, writer and translator.
+     * @returns the settings card.
+     */
+    function AutoTrustSettings({ t, useAutoTrust, setAutoTrust }) {
+      const form = useAutoTrust(value => value)
+      const [busy, setBusy] = useState(false)
+      const [failed, setFailed] = useState(false)
+      const ready = form.status === 'ready'
+      const checked = form.value?.autoTrustHostKey === true
+      const change = (event) => {
+        const next = event.target.checked
+        setFailed(false)
+        setBusy(true)
+        Promise.resolve(setAutoTrust(next)).then(
+          (accepted) => { if (!accepted) setFailed(true) },
+          () => { setFailed(true) },
+        ).finally(() => { setBusy(false) })
+      }
+      return h('div', { className: 'dsh-ssh-settings' },
+        h('style', null, SETTINGS_CSS),
+        h('div', { className: 'dsh-ssh-settingsRow' },
+          h('div', { className: 'dsh-ssh-settingsText' },
+            h('div', { id: 'dsh-ssh-auto-trust-title', className: 'dsh-ssh-settingsTitle' }, t('settingsTitle')),
+            h('p', { className: 'dsh-ssh-settingsNote' }, t('settingsDescription')),
+            form.status === 'loading' ? h('p', { className: 'dsh-ssh-settingsNote', role: 'status' }, t('settingsLoading')) : null,
+            form.status === 'unavailable' ? h('p', { className: 'dsh-ssh-settingsError', role: 'status' }, t('settingsUnavailable')) : null,
+            ready && !form.writable ? h('p', { className: 'dsh-ssh-settingsNote', role: 'status' }, t('settingsReadOnly')) : null,
+            failed ? h('p', { className: 'dsh-ssh-settingsError', role: 'alert' }, t('settingsSaveFailed')) : null),
+          h('input', {
+            type: 'checkbox',
+            role: 'switch',
+            className: 'dsh-ssh-settingsSwitch',
+            checked,
+            disabled: busy || !ready || !form.writable,
+            'aria-labelledby': 'dsh-ssh-auto-trust-title',
+            onChange: change,
+          })))
+    }
+
+    /**
      * One text or secret field of a host.
      * @param props - `draft`, `field`, `options`, `t`, `update`, `shown`, `busy`, `problem`.
      * @returns the field.
@@ -1976,6 +2050,22 @@ ${BUTTON_CSS}
           locale: NS,
           label: () => label('title'),
         }, HostsPanelIcon)), 'ssh-session: sidebar entry')
+        // The Plugins detail page's Settings tab: a bundle configuration card
+        // backed by the live config form, available while settings is composed.
+        if (typeof ctx.inject === 'function') {
+          ctx.inject(['configForms'], (scope) => {
+            const form = scope.configForms.get(SETTINGS_NAMESPACE)
+            scope.effect(() => scope.slots.inject('plugins.bundle.config', () => scope.slots.register({
+              name: 'plugins.bundle.config',
+              key: PLUGIN_PACKAGE,
+              locale: NS,
+              inject: () => ({
+                hooks: { autoTrust: form },
+                setAutoTrust: (value) => form.set('autoTrustHostKey', value),
+              }),
+            }, AutoTrustSettings)), 'ssh-session: bundle settings')
+          })
+        }
         // The plugin manager owns the uninstall dialog and offers no hook into it. Its detail page
         // takes head actions from other plugins, so the delete-data control sits beside the uninstall
         // button instead, and this plugin's page is the only page it draws on.
