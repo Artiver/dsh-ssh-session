@@ -56,9 +56,10 @@ test('the tools declare their schemas and render the canonical result without fi
     assert.deepEqual([...tool.parameters.required].sort(), ['host', 'localPath', 'remotePath'])
     assert.deepEqual(Object.keys(tool.parameters.properties).sort(), ['host', 'localPath', 'overwrite', 'remotePath'].sort())
     assert.equal(tool.parameters.properties.overwrite.type, 'boolean')
-    assert.equal(tool.output.schema.required.includes('overwritten'), true)
+    assert.deepEqual(tool.output.schema.required, ['bytes'])
     assert.equal(tool.output.schema.properties.bytes.type, 'integer')
-    const value = { host: 'nas', direction: 'upload', localPath: 'a.txt', remotePath: '/tmp/a.txt', bytes: 12, overwritten: false }
+    assert.deepEqual(Object.keys(tool.output.schema.properties), ['bytes'])
+    const value = { bytes: 12 }
     assert.deepEqual(tool.output.render({}, value), [{ type: 'text', text: JSON.stringify(value) }])
     assert.equal(typeof tool.execute, 'function')
   }
@@ -130,7 +131,7 @@ test('the host entry selects SCP or SFTP for each direction and returns the cano
   const scp = setup(t, { fileTransfer: undefined })
   scp.room.write('src.txt', 'hi')
   const up = await scp.byName.file_upload.execute({ host: 'nas', localPath: 'src.txt', remotePath: '~/dest.txt' }, execution())
-  assert.deepEqual(up, { host: 'nas', direction: 'upload', localPath: 'src.txt', remotePath: '~/dest.txt', bytes: 2, overwritten: false })
+  assert.deepEqual(up, { bytes: 2 })
   assert.equal(scp.calls.at(-1).protocol, 'scp')
   assert.equal(scp.calls.at(-1).direction, 'upload')
   assert.equal(scp.calls.at(-1).options.remote.normalized, 'dest.txt')
@@ -141,12 +142,12 @@ test('the host entry selects SCP or SFTP for each direction and returns the cano
   const sftp = setup(t, { fileTransfer: 'sftp' })
   sftp.room.write('src.txt', 'hi')
   const down = await sftp.byName.file_download.execute({ host: 'nas', localPath: 'dest.txt', remotePath: '/home/u/src.txt', overwrite: true }, execution())
-  assert.deepEqual(down, { host: 'nas', direction: 'download', localPath: 'dest.txt', remotePath: '/home/u/src.txt', bytes: 2, overwritten: true })
+  assert.deepEqual(down, { bytes: 2 })
   assert.equal(sftp.calls.at(-1).protocol, 'sftp')
   assert.equal(sftp.calls.at(-1).direction, 'download')
   assert.equal(sftp.calls.at(-1).options.overwrite, true)
   const upload = await sftp.byName.file_upload.execute({ host: 'nas', localPath: 'src.txt', remotePath: '/tmp/x', overwrite: true }, execution())
-  assert.equal(upload.overwritten, false) // the stub upload reports false, and only true is forwarded
+  assert.deepEqual(upload, { bytes: 2 })
   assert.equal(sftp.calls.at(-1).protocol, 'sftp')
   assert.equal(sftp.calls.at(-1).options.overwrite, true)
 
@@ -156,7 +157,7 @@ test('the host entry selects SCP or SFTP for each direction and returns the cano
   const download = await rootbox.byName.file_download.execute({ host: 'rootbox', localPath: 'new.txt', remotePath: 'sub/file.txt' }, execution())
   assert.equal(rootbox.calls.at(-1).protocol, 'scp')
   assert.deepEqual(rootbox.calls.at(-1).options.remote, { original: 'sub/file.txt', kind: 'relative', normalized: 'sub/file.txt', parent: 'sub', name: 'file.txt' })
-  assert.equal(download.host, 'rootbox')
+  assert.deepEqual(download, { bytes: 2 })
 })
 
 test('approval names the operation, protocol and overwrite, and a refusal stops the transfer', async (t) => {
