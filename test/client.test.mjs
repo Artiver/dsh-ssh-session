@@ -508,14 +508,14 @@ test('what the panel shows follows from the state in every state it can be in', 
 test('a problem stays under its host and leaves the field that was corrected', () => {
   const snapshot = { hosts: [{ alias: 'nas', entry: VALID }, { alias: 'box', entry: { ...VALID, host: '', note: 1 } }], problems: [{ index: 1, field: 'host', rule: 'required' }] }
   const loaded = reduce(INITIAL, { type: 'loaded', snapshot })
-  assert.deepEqual(loaded.problems, [{ key: 'host-1', field: 'host', rule: 'required', name: undefined }])
+  assert.deepEqual(loaded.problems, [{ key: 'host-1', field: 'host', rule: 'required' }])
   assert.equal(viewOf(loaded).dirty, false)
   // A refused table lists every problem; they replace the ones shown before, and the first gets the focus.
   const refused = reduce(loaded, {
     type: 'refused',
     answer: { ok: false, code: 'invalid', problems: [{ index: 0, field: 'password', rule: 'required' }, { index: 7, field: 'host', rule: 'required' }, { index: 1, field: 'host' }] },
   })
-  assert.deepEqual(refused.problems, [{ key: 'host-0', field: 'password', rule: 'required', name: undefined }])
+  assert.deepEqual(refused.problems, [{ key: 'host-0', field: 'password', rule: 'required' }])
   assert.deepEqual(refused.notice, { code: 'invalid', level: 'alert', auto: true, clearOn: 'edit', count: 3, detail: undefined, status: undefined })
   // The focus is asked for the control of the first problem.
   assert.deepEqual(refused.focus, { id: 'dsh-ssh-host-0-password' })
@@ -537,7 +537,7 @@ test('a problem stays under its host and leaves the field that was corrected', (
 
 test('a host that asks for su without a root password is a problem only the form can see', () => {
   const asking = { ...draft(VALID), su: true }
-  assert.deepEqual(localProblemsOf([draft(VALID), asking]), [{ key: 'host-0', field: 'rootPassword', rule: 'rootPassword', name: undefined }])
+  assert.deepEqual(localProblemsOf([draft(VALID), asking]), [{ key: 'host-0', field: 'rootPassword', rule: 'rootPassword' }])
   assert.deepEqual(localProblemsOf([{ ...asking, su: false }]), [])
   assert.deepEqual(localProblemsOf([{ ...asking, rootPassword: 'secret' }]), [])
   // A new host asks for su, so its root password is entered or su is turned off; it is the host the focus goes to.
@@ -914,12 +914,12 @@ test('the Test button reports the id line, the failure, or the fields the Host r
   const invalid = reduce(started, {
     type: 'testDone',
     key: 'host-0',
-    answer: { ok: false, code: 'invalid', problems: [{ field: 'host', rule: 'required' }, { field: 'proxyPort', rule: 'port', name: 'nas' }, { not: 'a problem' }] },
+    answer: { ok: false, code: 'invalid', problems: [{ field: 'host', rule: 'required' }, { field: 'proxyPort', rule: 'port' }, { not: 'a problem' }] },
   })
   assert.deepEqual(invalid.testing, {})
   assert.deepEqual(invalid.problems, [
-    { key: 'host-0', field: 'host', rule: 'required', name: undefined },
-    { key: 'host-0', field: 'proxyPort', rule: 'port', name: 'nas' },
+    { key: 'host-0', field: 'host', rule: 'required' },
+    { key: 'host-0', field: 'proxyPort', rule: 'port' },
   ])
   assert.equal(invalid.notice.code, 'invalid')
   assert.equal(invalid.notice.count, 2)

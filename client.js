@@ -660,7 +660,7 @@ ${BUTTON_CSS}
       return problems.flatMap((problem) => {
         const draft = drafts[problem.index]
         if (!isRecord(problem) || draft === undefined || typeof problem.field !== 'string' || typeof problem.rule !== 'string') return []
-        return [{ key: draft.key, field: problem.field, rule: problem.rule, name: typeof problem.name === 'string' ? problem.name : undefined }]
+        return [{ key: draft.key, field: problem.field, rule: problem.rule }]
       })
     }
 
@@ -671,7 +671,7 @@ ${BUTTON_CSS}
      * @returns one problem for each host that asks for su without a root password.
      */
     const localProblemsOf = (drafts) => drafts.flatMap((draft) => draft.su && draft.rootPassword.trim() === ''
-      ? [{ key: draft.key, field: 'rootPassword', rule: 'rootPassword', name: undefined }]
+      ? [{ key: draft.key, field: 'rootPassword', rule: 'rootPassword' }]
       : [])
 
     /**
@@ -1047,7 +1047,7 @@ ${BUTTON_CSS}
           // An invalid entry keeps its problems under the fields the Host named, like a refused save.
           const invalid = answer.code === 'invalid' && Array.isArray(answer.problems)
             ? answer.problems.filter((problem) => isRecord(problem) && typeof problem.field === 'string' && typeof problem.rule === 'string')
-              .map((problem) => ({ key: action.key, field: problem.field, rule: problem.rule, name: typeof problem.name === 'string' ? problem.name : undefined }))
+              .map((problem) => ({ key: action.key, field: problem.field, rule: problem.rule }))
             : []
           if (invalid.length > 0) {
             return {
@@ -2003,7 +2003,7 @@ ${BUTTON_CSS}
 
     /** The sentence for a problem under a field. @param t - the translator. @param problem - the problem. @returns the sentence. */
     function textOfProblem(t, problem) {
-      return t(`problem.${problem.rule}`, { field: t(`field.${problem.field}`), name: problem.name ?? '' })
+      return t(`problem.${problem.rule}`, { field: t(`field.${problem.field}`) })
     }
 
     /**
