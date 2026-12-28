@@ -659,7 +659,7 @@ export async function startFakeHost(settings = {}, port = 0) {
           const stream = ok()
           const root = rootShell(stream, log, settings)
           stream.on('data', (chunk) => root.input(chunk.toString('utf8')))
-          root.prompt('Linux fake 6.1 #1 SMP\r\n')
+          root.prompt(banner(settings))
         })
         session.on('sftp', (accept) => {
           log.push(['sftp'])
@@ -716,9 +716,12 @@ function fakeSu(stream, settings, log) {
       return
     }
     root = rootShell(stream, log, settings)
-    root.prompt('Linux fake 6.1 #1 SMP\r\n')
+    root.prompt(banner(settings))
   })
 }
+
+/** The login banner the fake root shell prints before its first prompt; `settings.banner` replaces the default. */
+const banner = (settings) => settings.banner ?? 'Linux fake 6.1 #1 SMP\r\n'
 
 /**
  * A line-oriented root shell with echo and prompt-marker support.

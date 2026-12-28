@@ -68,6 +68,24 @@ test('the Host process opens a root shell, answers su once and keeps every passw
   await session.close('test done')
 })
 
+test('a long login banner is cut to its end for the model, and stays whole in the scrollback', async (t) => {
+  const lines = Array.from({ length: 300 }, (_, index) => `banner line ${index} ${'x'.repeat(40)}`)
+  const host = await startFakeHost({ ...ACCOUNT, banner: `${lines.join('\r\n')}\r\n` })
+  t.after(host.close)
+  const session = await open(t, host.port, ACCOUNT, { scrollbackLines: 1_000 })
+
+  // The model is shown the end of the startup output, with the prompt, within the bound.
+  assert.ok(Buffer.byteLength(session.motd) <= 2_048, `motd is ${Buffer.byteLength(session.motd)} bytes`)
+  assert.match(session.motd, /root@fake:~# $/)
+  assert.ok(session.motd.includes(lines.at(-1)))
+  assert.ok(!session.motd.includes(lines[0]))
+  // Nothing is lost: the scrollback that terminal_read pages still holds the whole banner.
+  const page = session.read({ offset: 0, count: 1_000 })
+  assert.ok(page.text.includes(lines[0]))
+  assert.ok(page.text.includes(lines.at(-1)))
+  await session.close('test done')
+})
+
 test('a host with a SOCKS5 proxy is reached through the proxy, which resolves the hostname', async (t) => {
   const host = await startFakeHost(ACCOUNT)
   t.after(host.close)
