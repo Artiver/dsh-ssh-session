@@ -82,7 +82,7 @@ test('the configuration defaults match the documented timings and transfer budge
   assert.equal(config.idleSilenceMs, 2_000)
   assert.equal(config.markerIdleMs, 10_000)
   assert.equal(config.timeoutMs, 30_000)
-  assert.equal(config.maxReadBytes, 262_144)
+  assert.equal(config.maxReadBytes, 49_152)
   assert.equal(config.scrollbackLines, 2_000)
   assert.equal(config.scrollbackMaxBytes, 1_048_576)
   assert.equal(config.transferTimeoutMs, 600_000)

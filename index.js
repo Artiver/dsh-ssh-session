@@ -91,7 +91,11 @@ export function resolveConfig(raw = {}, { env = process.env } = {}) {
     idleSilenceMs: 2_000,
     markerIdleMs: 10_000,
     timeoutMs: 30_000,
-    maxReadBytes: 262_144,
+    // One send's output and the MOTD of a new session are each bounded by this. A command that
+    // prints more is cut to its newest bytes; the model pages the rest with terminal_read, whose
+    // scrollback is bounded separately, so nothing is lost. The shipped terminal tool's own result
+    // cap is 256 KiB, so a value at or above that leaves the model with no bound at all.
+    maxReadBytes: 49_152,
     scrollbackLines: 2_000,
     scrollbackMaxBytes: 1_048_576,
     transferTimeoutMs: 600_000,

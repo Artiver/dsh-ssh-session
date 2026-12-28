@@ -246,7 +246,7 @@ DSH 没有“插件卸载时执行”的钩子：`remove_bundle` 先停用并卸
 | `cols`、`rows` | `160`、`40` | 远端终端的大小 |
 | `connectTimeoutMs`、`suPromptTimeoutMs` | `20000`、`30000` | 连接超时（配置了代理时包含代理拨号和 SSH 握手）、等待 `su` 密码提示的时限 |
 | `promptTailGraceMs`、`idleSilenceMs`、`markerIdleMs`、`timeoutMs` | `150`、`2000`、`10000`、`30000` | 一次发送的返回时机 |
-| `maxReadBytes` | `262144` | 单次返回给模型的文本上限 |
+| `maxReadBytes` | `49152` | 单次返回给模型的文本上限（字节）：一次 `terminal_send` 的输出和打开会话时的初始输出。超出时只保留最新的部分并标记 `truncated`，模型可用 `terminal_read` 分页查看更早的内容 |
 | `scrollbackLines`、`scrollbackMaxBytes` | `2000`、`1048576` | 保留的远端输出行数和字节数 |
 | `transferTimeoutMs` | `600000` | 单次文件上传/下载（SCP 或 SFTP）的总时限（毫秒），从批准之后开始计算 |
 | `promptMarker` | `true` | 是否在远端 shell 中安装提示符标记 |
