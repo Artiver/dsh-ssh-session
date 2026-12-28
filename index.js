@@ -31,7 +31,7 @@ import { registerDataRoutes } from './lib/web/data-cleanup.js'
 import { registerHostRoutes } from './lib/web/host-editor.js'
 import { aliasReader } from './lib/hosts.js'
 import { dataDirectory } from './lib/paths.js'
-import { createTransferTools } from './lib/transfer/tools.js'
+import { createTransferTool } from './lib/transfer/tools.js'
 
 /** Cordis plugin name. */
 export const name = 'ssh-session'
@@ -121,8 +121,8 @@ export function resolveConfig(raw = {}, { env = process.env } = {}) {
 /**
  * The fixed guidance the model receives about SSH sessions: only what it cannot
  * learn elsewhere. The terminal tools' own `tool:pty` section says when to use a
- * terminal and how to read an `inferred_idle` or `timeout` result, and the two
- * transfer tools describe their own paths and protocols, so none of that is
+ * terminal and how to read an `inferred_idle` or `timeout` result, and the
+ * transfer tool describes its own paths and protocol, so none of that is
  * repeated here. The host list comes last: it is the only part that changes
  * while the plugin runs, and a change leaves everything before it in the prompt
  * cacheable.
@@ -236,14 +236,12 @@ export function apply(ctx, raw = {}) {
       ? { approve: (agent, reason, signal, toolName) => requestApproval(ctx, agent, reason, signal, toolName) }
       : {},
   }
-  for (const tool of createTransferTools({
+  ctx.effect(() => ctx.tools.register(createTransferTool({
     config,
     workingDirectory: ctx.workingDirectory,
     approve: services.approve,
     confirmHostKey: services.confirmHostKey,
-  })) {
-    ctx.effect(() => ctx.tools.register(tool), `ssh-session.tool(${tool.name})`)
-  }
+  })), 'ssh-session.tool(file_transfer)')
   const backends = new Map()
   const currentAliases = aliasReader()
   let reported

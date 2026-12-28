@@ -14,7 +14,7 @@ dsh-ssh-session（Host 插件）        为每个主机别名注册一个 ssh/<�
 远端 root shell                      Host 进程通过一个 SSH 通道直接读写
 ```
 
-- 模型使用随附的六个 `terminal_*` 工具（`terminal_open`、`terminal_send`、`terminal_read`、`terminal_signal`、`terminal_close`、`terminal_list`）；插件另外注册 `file_upload`、`file_download` 两个文件传输工具，按主机条目里的 `fileTransfer` 使用 SCP 或 SFTP（见[文件传输（SCP / SFTP）](#文件传输scp--sftp)）。
+- 模型使用随附的六个 `terminal_*` 工具（`terminal_open`、`terminal_send`、`terminal_read`、`terminal_signal`、`terminal_close`、`terminal_list`）；插件另外注册一个文件传输工具 `file_transfer`，用 `direction` 参数选择上传或下载，按主机条目里的 `fileTransfer` 使用 SCP 或 SFTP（见[文件传输（SCP / SFTP）](#文件传输scp--sftp)）。
 - 会话的工作目录、环境变量和运行中的进程在多次工具调用之间保持。
 - 不打开本地终端，屏幕上不会出现任何内容。远端的输出只通过工具结果交给模型。
 - 会话开始时，插件在远端 shell 里设置一行不可见的提示符标记（bash、zsh 生效），因此模型发送命令后能及时得到“已回到提示符”（`stdin_read`）。远端 shell 不支持时，按输出静默判断，结果为 `inferred_idle`。
@@ -124,7 +124,7 @@ npm run pack
 | `username`、`password` | 是 | 登录账号 |
 | `rootUsername`、`rootPassword` | 否 | `su` 的目标账号和密码，账号默认为 `root`。两者都有值时才执行 `su` |
 | `suPromptPattern` | 否 | 识别 `su` 密码提示的正则，默认匹配行尾的 `password:` 或 `密码：` |
-| `fileTransfer` | 否 | 文件传输方式：`scp`（默认，省略时即 `scp`）或 `sftp`。决定 `file_upload` / `file_download` 使用哪种协议 |
+| `fileTransfer` | 否 | 文件传输方式：`scp`（默认，省略时即 `scp`）或 `sftp`。决定 `file_transfer` 使用哪种协议 |
 | `proxy` | 否 | 通过 SOCKS5 代理连接。对象字段见下方说明 |
 
 `rootUsername` 和 `rootPassword` 都有值时，会话登录后执行 `su` 并应答一次密码。只要有一个为空，就不执行 `su`，直接打开登录账号的 shell。以 root 直接登录的主机因此不需要再填 root 密码：
@@ -213,12 +213,12 @@ DSH 没有“插件卸载时执行”的钩子：`remove_bundle` 先停用并卸
 
 ## 文件传输（SCP / SFTP）
 
-插件向模型注册两个工具，用于在会话工作目录与已配置主机之间传输单个普通文件：
+插件向模型注册一个工具 `file_transfer`，用于在会话工作目录与已配置主机之间传输单个普通文件。`direction` 参数选择方向：
 
-- `file_upload`：本机文件 → 远端主机
-- `file_download`：远端主机 → 本机文件
+- `direction: "upload"`：本机文件 → 远端主机
+- `direction: "download"`：远端主机 → 本机文件
 
-两个工具都接收 `host`（主机别名，和 `ssh/<别名>` 中的别名相同）、`localPath`、`remotePath`，以及可选的 `overwrite`（默认 `false`）。操作成功返回主机别名、方向、两侧路径、字节数和是否确认覆盖，不返回文件内容。使用哪种协议由该主机的 `fileTransfer` 决定：`scp`（默认）或 `sftp`。
+工具接收 `host`（主机别名，和 `ssh/<别名>` 中的别名相同）、`localPath`、`remotePath`，以及可选的 `overwrite`（默认 `false`）。操作成功只返回传输的字节数，不返回文件内容。使用哪种协议由该主机的 `fileTransfer` 决定：`scp`（默认）或 `sftp`。
 
 - `fileTransfer: "scp"` 使用**经典 SCP 协议**：Host 进程通过 SSH `exec` 通道在远端运行 `scp -f <路径>`（下载/探测）或 `scp -t -d <父目录>`（上传），自己实现 SCP 源端和宿端协议。**不使用 SFTP 子系统**，因此即使 `sftp-server` 被禁用或只放行 `scp`，仍可传输。远端需要能执行 `scp`，且支持 `-f`、`-t`、`-d` 选项；假定远端 `scp` 是 OpenSSH 兼容实现。
 - `fileTransfer: "sftp"` 使用 SSH 的 **SFTP 子系统**：Host 进程在同一个 SSH 连接上打开 SFTP 会话，用 SFTP 的 `stat`/`open`/`read`/`write` 读写文件。远端需要启用 SFTP 子系统（例如 `sftp-server`），但不要求能执行 `scp`。家目录相对路径和相对路径会先通过 SFTP 的 `realpath` 解析登录账号的家目录，再拼成绝对路径传给 SFTP 服务器；路径不经过 shell，因此其中的空格、引号、`$()` 等不会被解释。
@@ -255,7 +255,7 @@ DSH 没有“插件卸载时执行”的钩子：`remove_bundle` 先停用并卸
 
 系统提示里有一段说明，列出当前可用的类型，例如 `ssh/router`、`ssh/nas`，并说明：会话中的命令以 root 执行、不再逐条审批；连接信息和密码来自配置、不要询问或输入密码；会话内容不会显示给用户，需要主动汇报；`cwd` 参数对 SSH 会话无效。
 
-`file_upload` / `file_download` 的说明只写在两个工具自己的描述和参数说明里：`host` 使用与 `ssh/<别名>` 相同的别名，传输协议按主机的 `fileTransfer` 选择（SCP 或 SFTP），本机路径相对会话工作目录且不能离开该目录，默认不覆盖已有文件。系统提示不再重复这些内容。
+`file_transfer` 的说明只写在工具自己的描述和参数说明里：`host` 使用与 `ssh/<别名>` 相同的别名，传输协议按主机的 `fileTransfer` 选择（SCP 或 SFTP），本机路径相对会话工作目录且不能离开该目录，默认不覆盖已有文件。系统提示不再重复这些内容。
 
 打开会话后，返回给模型的是远端初始输出的最后 2 KB 和提示符；登录横幅更长时只保留末尾，完整内容仍可用 `terminal_read` 查看。文件传输只返回传输的字节数，不返回文件内容。主机地址、端口、账号、密码以及代理地址和代理密码都不会出现在工具参数、工具结果或系统提示里。
 
@@ -264,7 +264,7 @@ DSH 没有“插件卸载时执行”的钩子：`remove_bundle` 先停用并卸
 - 只能打开主机文件中配置的主机。
 - 默认情况下主机指纹只在首次连接（TOFU）或你在 **SSH 主机** 面板、运行时审批弹窗明确确认后记录；主机更新导致指纹变化时，连接会被拒绝并显示原指纹和当前指纹，不会自动更新信任库。
 - `autoTrustHostKey: true` 会自动信任并记录所有连接看到的指纹，包括变化后的新指纹；它会使主机指纹校验失去对中间人攻击的保护，请只在可信的本机或代理环境中开启。
-- 运行中的连接（`terminal_open`、`file_upload`、`file_download`）遇到主机指纹变化，或在 `strict` 策略下遇到未知主机时，会通过 DSH 的审批弹窗显示原指纹和当前指纹；点 **允许一次** 后才会更新信任库并重试连接。拒绝确认、没有可用的审批界面，或当前会话的审批策略为 `never` 时，连接失败且信任库保持不变，可以在 **SSH 主机** 面板中确认。
+- 运行中的连接（`terminal_open`、`file_transfer`）遇到主机指纹变化，或在 `strict` 策略下遇到未知主机时，会通过 DSH 的审批弹窗显示原指纹和当前指纹；点 **允许一次** 后才会更新信任库并重试连接。拒绝确认、没有可用的审批界面，或当前会话的审批策略为 `never` 时，连接失败且信任库保持不变，可以在 **SSH 主机** 面板中确认。
 - 文件传输只能访问会话工作目录内、已配置主机可访问的单个普通文件。Host 进程执行传输，不经过会话的本地沙箱；因此本机路径边界由插件强制检查，越界路径（包括符号链接）会被拒绝。需要更多本机目录时，当前版本不提供绕过参数。
 - 文件传输使用 SSH 登录账号（与打开终端会话时 `su` 之前的账号相同）；终端会话的 root 权限不带到传输中。
 - 登录密码只用于 SSH 认证。root 密码只写入远端通道一次，由插件在 `su` 提示出现后写入，此时远端已关闭回显。第二次提示或认证失败文字会立即结束会话，不重试，避免账号被锁。
@@ -300,7 +300,7 @@ DSH 没有“插件卸载时执行”的钩子：`remove_bundle` 先停用并卸
 | --- | --- |
 | `lib/hosts.js`、`lib/paths.js`、`lib/module-loader.js` | 各功能共用：主机文件的读取与校验、数据目录的位置、可选依赖的加载 |
 | `lib/ssh/` | SSH 连接与交互式会话：`client.js`（连接与主机指纹信任）、`proxy.js`（SOCKS5 隧道）、`session.js`（远端 root shell 会话）、`backend.js`（终端注册表后端） |
-| `lib/transfer/` | 两种协议共用的传输部分：`tools.js`（`file_upload`、`file_download` 工具）、`path.js`（本机与远端路径规则）、`client.js`（传输用的 SSH 连接）、`local.js`（本机文件的读写）、`abort.js` 与 `text.js`（取消与远端文本清理） |
+| `lib/transfer/` | 两种协议共用的传输部分：`tools.js`（`file_transfer` 工具）、`path.js`（本机与远端路径规则）、`client.js`（传输用的 SSH 连接）、`local.js`（本机文件的读写）、`abort.js` 与 `text.js`（取消与远端文本清理） |
 | `lib/scp/` | SCP 实现：`transfer.js`（上传、下载）、`protocol.js`（线协议）、`command.js`（远端 `scp` 命令与参数转义） |
 | `lib/sftp/` | SFTP 实现：`transfer.js`（上传、下载） |
 | `lib/web/` | 网页路由：`host-editor.js`（主机文件编辑）、`host-test.js`（连接测试）、`data-cleanup.js`（数据目录清理）、`http.js`（路由共用的 HTTP 处理） |

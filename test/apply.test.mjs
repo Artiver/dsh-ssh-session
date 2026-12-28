@@ -117,10 +117,10 @@ test('the guidance is registered once and offers a host added after startup at t
   assert.equal(state.sections.length, 1)
   assert.deepEqual(types(state), ['ssh/nas'])
   assert.match(guidanceNow(state), /Configured hosts: "ssh\/nas"\./)
-  // The transfer tools describe themselves; the guidance names no transfer rule.
-  assert.doesNotMatch(guidanceNow(state), /file_upload|file_download/)
-  const upload = state.tools.find((tool) => tool.name === 'file_upload')
-  assert.match(upload.parameters.properties.host.description, /"ssh\/" in terminal_open types/)
+  // The transfer tool describes itself; the guidance names no transfer rule.
+  assert.doesNotMatch(guidanceNow(state), /file_transfer/)
+  const transfer = state.tools.find((tool) => tool.name === 'file_transfer')
+  assert.match(transfer.parameters.properties.host.description, /ssh\/ types of terminal_open/)
 
   writeLater(config.hostsFile, hostTable(['nas', 'router']))
   assert.match(guidanceNow(state), /Configured hosts: "ssh\/nas", "ssh\/router"\./)
@@ -212,18 +212,17 @@ test('the host-file editor is served where the Web connection is, and what it wr
   assert.equal(routes.size, 0)
 })
 
-test('the transfer tools are registered once and removed with the plugin', (t) => {
+test('the transfer tool is registered once and removed with the plugin', (t) => {
   const { ctx, config, state } = harness(t)
   apply(ctx, config)
-  assert.deepEqual(toolNames(state), ['file_download', 'file_upload'])
-  // The transfer schemas are plain tool definitions, not host-only helpers.
-  for (const tool of state.tools) {
-    assert.equal(tool.parameters.type, 'object')
-    assert.deepEqual(tool.parameters.required.sort(), ['host', 'localPath', 'remotePath'])
-    assert.equal(typeof tool.output.schema, 'object')
-    assert.equal(typeof tool.output.render, 'function')
-    assert.equal(typeof tool.execute, 'function')
-  }
+  assert.deepEqual(toolNames(state), ['file_transfer'])
+  // The transfer schema is a plain tool definition, not a host-only helper.
+  const [tool] = state.tools
+  assert.equal(tool.parameters.type, 'object')
+  assert.deepEqual([...tool.parameters.required].sort(), ['direction', 'host', 'localPath', 'remotePath'])
+  assert.equal(typeof tool.output.schema, 'object')
+  assert.equal(typeof tool.output.render, 'function')
+  assert.equal(typeof tool.execute, 'function')
   for (const dispose of state.effects.splice(0)) dispose?.()
   assert.deepEqual(state.tools, [])
   assert.deepEqual(state.backends, [])
@@ -253,12 +252,12 @@ test('with approval always both a session and a transfer ask the approval servic
   // A transfer asks for its own tool name, after validating the host and local path.
   const uploadPath = join(config.hostsFile, '..', 'upload.txt')
   writeFileSync(uploadPath, 'payload')
-  const upload = state.tools.find((tool) => tool.name === 'file_upload')
+  const transfer = state.tools.find((tool) => tool.name === 'file_transfer')
   const signal = new AbortController().signal
-  await assert.rejects(upload.execute({ host: 'nas', localPath: 'upload.txt', remotePath: '/tmp/remote.txt' }, {
+  await assert.rejects(transfer.execute({ direction: 'upload', host: 'nas', localPath: 'upload.txt', remotePath: '/tmp/remote.txt' }, {
     agent: { id: 'agent-1' }, signal,
   }), /not approved \(denied\)/)
-  assert.equal(requests[1].toolName, 'file_upload')
+  assert.equal(requests[1].toolName, 'file_transfer')
   assert.equal(requests[1].agent.id, 'agent-1')
   assert.match(requests[1].reason, /Upload local file "upload\.txt" to host "nas".*SCP/)
 })
