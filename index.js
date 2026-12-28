@@ -131,8 +131,11 @@ export function resolveConfig(raw = {}, { env = process.env } = {}) {
  */
 function guidance(aliases) {
   const hosts = aliases.length === 0 ? 'none yet' : aliases.map((alias) => `"ssh/${alias}"`).join(', ')
-  return 'SSH sessions: terminal_open with type "ssh/<host>" opens a persistent root shell on that configured host, '
-    + 'and every command sent to it runs as root on the remote host without further approval. '
+  // The shell's privileges follow the host entry, which the model cannot see: su switches to the
+  // root account only on a host with a root password, so both cases are named rather than one promised.
+  return 'SSH sessions: terminal_open with type "ssh/<host>" opens a persistent shell on that configured host, '
+    + 'as root or, when the host is configured without a root password, as its login account, '
+    + 'and every command sent to it runs there without further approval. '
     + 'Connection details and passwords come from the host configuration and are never part of the conversation: do not ask for them, '
     + 'and never type a password into a session. '
     + 'Nothing from the session is shown to the user unless you report it. '

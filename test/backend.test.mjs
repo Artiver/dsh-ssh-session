@@ -32,10 +32,22 @@ test('the backend is named by its alias and opens sessions on that host entry', 
   assert.equal(calls.length, 1)
   assert.equal(calls[0][0], owner)
   assert.equal(calls[0][2], stop.signal)
-  assert.match(calls[0][1], /^Open a root shell on host "nas"\. Every command sent to that session then runs as root on the host without further approval\.$/)
+  // The approval names the privileges the entry gives the shell: this host switches to root with su.
+  assert.match(calls[0][1], /^Open a root shell on host "nas"\. Every command sent to that session then runs on the host without further approval\.$/)
   assert.deepEqual(tracked, [session])
   assert.equal(session.status().kind, 'running')
   await session.close('test done')
+})
+
+test('the approval names the login account, not root, for a host without a root password', async (t) => {
+  const host = await startFakeHost({ ...ACCOUNT, username: 'root', password: 'root-secret' })
+  t.after(host.close)
+  const config = configForHosts(t, { box: { host: '127.0.0.1', port: host.port, username: 'root', password: 'root-secret' } })
+  const reasons = []
+  const backend = new SshBackend('box', config, { approve: async (...args) => { reasons.push(args[1]); return true } })
+  const session = await backend.spawn({ owner: { agentId: 'agent-1' } })
+  t.after(() => session.close('test teardown'))
+  assert.deepEqual(reasons, ['Open the shell of its login account on host "box". Every command sent to that session then runs on the host without further approval.'])
 })
 
 test('a pre-aborted spawn and an invalid host entry open nothing and ask no approval', async (t) => {
