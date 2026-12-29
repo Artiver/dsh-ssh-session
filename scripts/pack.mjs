@@ -37,6 +37,8 @@ const DEVELOPMENT_ONLY = new Set(['test', 'scripts', '.gitignore'])
 const SECRETS = new Set(['ssh-hosts.json', 'known-hosts.json'])
 /** Not copied from the package directory: the secrets, and dependencies, which the copy receives afresh. */
 const NOT_SHIPPED = new Set([...SECRETS, 'node_modules'])
+/* The copy has no `.npmrc` of its own, so the engine check the repository's enables is passed explicitly. */
+const INSTALL_ARGUMENTS = ['--omit=dev', '--no-package-lock', '--no-audit', '--no-fund', '--ignore-scripts', '--engine-strict']
 
 /** @returns the command-line options. */
 function options() {
@@ -142,9 +144,6 @@ function provideDependencies(target, settings) {
   }
   for (const file of filesBelow(present, root)) copy(join(root, file), target, file)
 }
-
-/* The copy has no `.npmrc` of its own, so the engine check the repository's enables is passed explicitly. */
-const INSTALL_ARGUMENTS = ['--omit=dev', '--no-package-lock', '--no-audit', '--no-fund', '--ignore-scripts', '--engine-strict']
 
 /**
  * The test files of a copy, named one by one. `node --test` takes its arguments as glob patterns,
