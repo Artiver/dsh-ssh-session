@@ -12,6 +12,11 @@
  * because sessions are opened under the same rules; this file keeps the form and
  * words the problems it is answered.
  *
+ * It also registers a `/` input-trigger source: typing `/ssh` (or `/ssh-<prefix>`)
+ * in the composer offers the configured hosts as `/ssh-<alias>` rows, and
+ * picking one inserts a reference chip (like a file mention) that displays
+ * `ssh-<alias>` and serializes to `ssh/<alias>` for the model.
+ *
  * The bundle is a plain script: no build step and no JSX. React comes from the
  * browser's module table, and nothing is imported from the DSH installation.
  * What the panel shows is decided without React (`reduce` and `viewOf`), so it
@@ -237,6 +242,7 @@ window.__ModuleLoader__.load({
       'problem.proxyUsername': '填写代理密码时必须同时填写代理账号。',
       'problem.proxyPassword': '代理密码必须是文本。',
       'problem.object': '这个条目需要是一个对象。',
+      slashSection: 'SSH 主机',
     }
 
     const en = {
@@ -417,6 +423,7 @@ window.__ModuleLoader__.load({
       'problem.proxyUsername': 'Enter the proxy user when a proxy password is set.',
       'problem.proxyPassword': 'The proxy password must be text.',
       'problem.object': 'The entry must be an object.',
+      slashSection: 'SSH hosts',
     }
 
     /**
@@ -1225,9 +1232,10 @@ ${BUTTON_CSS}
      * @param route - browser-relative path of the route.
      * @param body - the JSON body to post; omit it to read.
      * @param timeoutMs - how long to wait before giving up, the editor's default unless given.
+     * @param signal - optional caller abort; the request also stops at the timeout.
      * @returns `{ ok: true, value }` with the route's answer, or `{ ok: false, code }` with what went wrong.
      */
-    async function call(route, body, timeoutMs = CALL_TIMEOUT_MS) {
+    async function call(route, body, timeoutMs = CALL_TIMEOUT_MS, signal) {
       let response
       try {
         response = await fetch(route, {
@@ -1235,7 +1243,9 @@ ${BUTTON_CSS}
           credentials: 'same-origin',
           headers: { accept: 'application/json', ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: signal === undefined
+            ? AbortSignal.timeout(timeoutMs)
+            : AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
         })
       } catch {
         return { ok: false, code: 'network' }
@@ -1250,6 +1260,77 @@ ${BUTTON_CSS}
         detail: isRecord(value) && typeof value.detail === 'string' ? value.detail : undefined,
         problems: isRecord(value) && Array.isArray(value.problems) ? value.problems : undefined,
         ...(isRecord(value) && isRecord(value.hostKey) ? { hostKey: value.hostKey } : {}),
+      }
+    }
+
+    /** The `/ssh` query: `/ssh` itself or `/ssh-<prefix>`; every other query belongs to other sources. */
+    const SLASH_QUERY = /^ssh(?:-(.*))?$/i
+    /** The input-trigger source name the SSH reference chips and their icon slot belong to. */
+    const SSH_SOURCE = 'ssh'
+
+    /**
+     * The alias prefix a `/` query asks for, or null when the query is not an SSH query.
+     * @param query - the text between the slash and the caret.
+     * @returns the lowercase prefix to filter aliases with (empty for `/ssh`), or null.
+     */
+    function slashPrefix(query) {
+      const match = SLASH_QUERY.exec(query)
+      return match === null ? null : (match[1] ?? '').toLowerCase()
+    }
+
+    /**
+     * The address the menu shows beside one host: its configured host name or
+     * IP, with a non-default port when the entry sets one.
+     * @param entry - the host entry as the file holds it.
+     * @returns the address, or undefined when the entry has no host.
+     */
+    function hostAddressOf(entry) {
+      if (!isRecord(entry) || typeof entry.host !== 'string' || entry.host === '') return undefined
+      const port = typeof entry.port === 'number' || typeof entry.port === 'string' ? entry.port : undefined
+      return port === undefined || port === '' || port === 22 || port === '22'
+        ? entry.host
+        : `${entry.host}:${port}`
+    }
+
+    /**
+     * The menu rows for one `/` query over the configured hosts.
+     * @param query - the live query.
+     * @param hosts - the configured host entries, each with its alias.
+     * @param t - the panel's translation function.
+     * @returns the candidates; none when the query is not an SSH query or no alias matches.
+     */
+    function slashCandidates(query, hosts, t) {
+      const prefix = slashPrefix(query)
+      if (prefix === null) return []
+      return hosts
+        .filter((host) => typeof host?.alias === 'string' && host.alias.toLowerCase().startsWith(prefix))
+        .map((host) => ({
+          name: `ssh-${host.alias}`,
+          section: t('slashSection'),
+          description: hostAddressOf(host.entry),
+          value: host.alias,
+        }))
+    }
+
+    /**
+     * What picking one SSH row does: replace the typed `/ssh...` token with a
+     * reference chip like the file mentions the composer already shows. The
+     * chip displays `ssh-<alias>`, copies as `/ssh-<alias>`, and the codec
+     * serializes it to `ssh/<alias>` for the model.
+     * @param pick - the pick event from the trigger pipeline.
+     * @returns the reference insertion, or undefined for a row without an alias.
+     */
+    function slashPick(pick) {
+      const alias = pick?.candidate?.value
+      if (typeof alias !== 'string' || alias === '') return undefined
+      return {
+        insert: {
+          source: SSH_SOURCE,
+          ref: `ssh/${alias}`,
+          label: `ssh-${alias}`,
+          appearance: 'session',
+          clipboardText: `/ssh-${alias}`,
+        },
       }
     }
 
@@ -2212,6 +2293,27 @@ ${BUTTON_CSS}
     }
 
     /**
+     * The terminal-window glyph shared by the sidebar entry and the reference chip.
+     * @param props - the square edge and the optional placement class.
+     * @returns the icon element.
+     */
+    function TerminalGlyph({ size, className }) {
+      const edge = typeof size === 'number' ? size : 16
+      return h('svg', {
+        width: edge,
+        height: edge,
+        viewBox: '0 0 16 16',
+        fill: 'none',
+        className,
+        'aria-hidden': 'true',
+        focusable: 'false',
+      },
+      h('rect', { x: 1.5, y: 2.75, width: 13, height: 10.5, rx: 2.25, stroke: 'currentColor', strokeWidth: 1.4 }),
+      h('path', { d: 'M4.6 6.4 6.4 8l-1.8 1.6', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round' }),
+      h('path', { d: 'M8.6 9.6h3', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round' }))
+    }
+
+    /**
      * The sidebar entry's glyph: a terminal window with a prompt, at the size the
      * sidebar asks for. The row owns the accessible name and the selected state;
      * the glyph only follows the row's color.
@@ -2219,18 +2321,17 @@ ${BUTTON_CSS}
      * @returns the icon element.
      */
     function HostsPanelIcon({ size }) {
-      const edge = typeof size === 'number' ? size : 16
-      return h('svg', {
-        width: edge,
-        height: edge,
-        viewBox: '0 0 16 16',
-        fill: 'none',
-        'aria-hidden': 'true',
-        focusable: 'false',
-      },
-      h('rect', { x: 1.5, y: 2.75, width: 13, height: 10.5, rx: 2.25, stroke: 'currentColor', strokeWidth: 1.4 }),
-      h('path', { d: 'M4.6 6.4 6.4 8l-1.8 1.6', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round' }),
-      h('path', { d: 'M8.6 9.6h3', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round' }))
+      return h(TerminalGlyph, { size })
+    }
+
+    /**
+     * The reference chip's glyph: the same terminal window, at the size and
+     * placement the chip passes. The chip owns the accessible label and color.
+     * @param props - the reference id, square edge and placement class from the chip.
+     * @returns the icon element.
+     */
+    function HostReferenceIcon({ size, className }) {
+      return h(TerminalGlyph, { size, className })
     }
 
     return {
@@ -2240,7 +2341,9 @@ ${BUTTON_CSS}
       dataCleanup: { formatBytes, summaryOf, failureText },
       /** The Settings tab's field validation, likewise without React. */
       settingsPanel: { scaledTextOf, scaledValueOf },
-      inject: ['slots', 'locale'],
+      /** The `/ssh` trigger's arithmetic, likewise without React. */
+      slashHosts: { prefixOf: slashPrefix, candidatesOf: slashCandidates, pickOf: slashPick },
+      inject: ['slots', 'locale', 'inputTriggers'],
       /**
        * Register the dictionary, the editor as a global panel, and the sidebar
        * entry that opens it.
@@ -2250,6 +2353,39 @@ ${BUTTON_CSS}
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'ssh-session: dictionaries')
         // The sidebar projects a row's label whenever it renders, so the thunk follows the active language.
         const label = ctx.locale.bind(NS)
+        // Typing `/ssh` (or `/ssh-<prefix>`) in the composer lists the configured
+        // hosts as `/ssh-<alias>` rows. Picking one inserts a reference chip
+        // whose serialized form is `ssh/<alias>`, so Enter sends that host type
+        // to the model as an ordinary user message; no command is executed.
+        ctx.effect(() => ctx.inputTriggers.registerSource({
+          trigger: '/',
+          name: SSH_SOURCE,
+          order: 10,
+          showGroupTitle: false,
+          async candidates(_session, req) {
+            if (slashPrefix(req.query) === null) return []
+            const answer = await call(HOSTS_ROUTE, undefined, CALL_TIMEOUT_MS, req.signal)
+            if (!answer.ok || !isRecord(answer.value) || !Array.isArray(answer.value.hosts)) return []
+            // A host with a problem is not registered by the Host, so offering it
+            // would only lead to a failed terminal_open.
+            const problems = Array.isArray(answer.value.problems) ? answer.value.problems : []
+            const invalid = new Set(problems.map((problem) => problem?.index).filter((index) => Number.isInteger(index)))
+            const hosts = answer.value.hosts
+              .filter((host, index) => isRecord(host) && !invalid.has(index))
+            return slashCandidates(req.query, hosts, label)
+          },
+          onPick: slashPick,
+          codec: {
+            clipboardText: (ref) => (ref.startsWith('ssh/') ? `/${ref.replace('/', '-')}` : ref),
+            serialize: (ref) => Promise.resolve(ref),
+          },
+        }), 'ssh-session: slash source')
+        // The chip's glyph, keyed by the same source name the reference chip
+        // dispatches; without it the chip would fall back to its appearance icon.
+        ctx.effect(() => ctx.slots.inject('conversation.input.reference.icon', () => ctx.slots.register({
+          name: 'conversation.input.reference.icon',
+          key: SSH_SOURCE,
+        }, HostReferenceIcon)), 'ssh-session: reference icon')
         const face = {
           load: () => call(HOSTS_ROUTE),
           save: (submission) => call(HOSTS_ROUTE, submission),

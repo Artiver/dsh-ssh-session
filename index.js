@@ -158,6 +158,7 @@ function guidance(aliases) {
     + 'and never type a password into a session. '
     + 'Nothing from the session is shown to the user unless you report it. '
     + 'The cwd argument does not apply to SSH sessions. '
+    + 'A user message that mentions "/ssh-<host>" means the configured host "ssh/<host>"; operate on that host. '
     + `Configured hosts: ${hosts}.`
 }
 

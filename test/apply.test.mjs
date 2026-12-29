@@ -119,6 +119,7 @@ test('the guidance is registered once and offers a host added after startup at t
   assert.match(guidanceNow(state), /Configured hosts: "ssh\/nas"\./)
   // The shell's privileges follow the host entry, which the model cannot see, so both cases are named.
   assert.match(guidanceNow(state), /as root or, when the host is configured without a root password, as its login account, and every command sent to it runs there without further approval\./)
+  assert.match(guidanceNow(state), /A user message that mentions "\/ssh-<host>" means the configured host "ssh\/<host>"; operate on that host\./)
   // The transfer tool describes itself; the guidance names no transfer rule.
   assert.doesNotMatch(guidanceNow(state), /file_transfer/)
   const transfer = state.tools.find((tool) => tool.name === 'file_transfer')

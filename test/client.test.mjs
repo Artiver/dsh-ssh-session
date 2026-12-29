@@ -36,7 +36,7 @@ const showing = (hosts, extra) => reduce(INITIAL, { type: 'loaded', snapshot: sn
 
 /** A plugin context that records what is registered on it. */
 function context() {
-  const ctx = { dictionaries: [], injected: [], entries: [] }
+  const ctx = { dictionaries: [], injected: [], entries: [], sources: [] }
   ctx.effect = (setup) => {
     const dispose = setup()
     assert.equal(typeof dispose, 'function')
@@ -60,6 +60,12 @@ function context() {
       return () => {}
     },
   }
+  ctx.inputTriggers = {
+    registerSource: (source) => {
+      ctx.sources.push(source)
+      return () => {}
+    },
+  }
   return ctx
 }
 
@@ -68,10 +74,10 @@ const registered = context()
 plugin.apply(registered)
 const dictionaries = registered.dictionaries[0].dictionaries
 
-test('the browser half registers under the package name and waits for the slots and the locale service', () => {
+test('the browser half registers under the package name and waits for the slots, the locale and the input-trigger service', () => {
   assert.equal(registrations.length, 1)
   assert.equal(registrations[0].id, 'dsh-ssh-session')
-  assert.deepEqual(plugin.inject, ['slots', 'locale'])
+  assert.deepEqual(plugin.inject, ['slots', 'locale', 'inputTriggers'])
   assert.equal(typeof plugin.apply, 'function')
 })
 
@@ -92,9 +98,13 @@ test('applying registers a dictionary for both languages, the editor page and it
     assert.deepEqual(placeholders(text), placeholders(en[key]), key)
   }
   // The editor is a global panel in the central column, and the sidebar entry selects it by the same id.
-  assert.deepEqual(ctx.injected, ['main', 'sidebar.panellist'])
-  assert.equal(ctx.entries.length, 2)
-  const [page, entry] = ctx.entries
+  assert.deepEqual(ctx.injected, ['conversation.input.reference.icon', 'main', 'sidebar.panellist'])
+  assert.equal(ctx.entries.length, 3)
+  const icon = ctx.entries.find(({ options }) => options.name === 'conversation.input.reference.icon')
+  const page = ctx.entries.find(({ options }) => options.name === 'main')
+  const entry = ctx.entries.find(({ options }) => options.name === 'sidebar.panellist')
+  assert.equal(icon.options.key, 'ssh')
+  assert.equal(typeof icon.component, 'function')
   assert.equal(page.options.name, 'main')
   assert.equal(page.options.key, 'ssh-hosts')
   assert.equal(page.options.locale, 'sshSession')
@@ -146,10 +156,78 @@ test('the plugin Settings tab edits live fields through the config form', async 
   assert.deepEqual(writes, [['maxReadBytes', 32_768], ['autoTrustHostKey', true]])
 })
 
+test('typing /ssh offers the configured hosts as /ssh-<alias> rows and picking inserts a mention', async () => {
+  assert.equal(plugin.slashHosts.prefixOf('ssh'), '')
+  assert.equal(plugin.slashHosts.prefixOf('ssh-r'), 'r')
+  assert.equal(plugin.slashHosts.prefixOf('compact'), null)
+  const ctx = context()
+  plugin.apply(ctx)
+  assert.equal(ctx.sources.length, 1)
+  const source = ctx.sources[0]
+  assert.equal(source.trigger, '/')
+  assert.equal(source.name, 'ssh')
+  assert.equal(source.order, 10)
+  assert.equal(source.showGroupTitle, false)
+  assert.equal(typeof source.candidates, 'function')
+  assert.equal(typeof source.onPick, 'function')
+
+  const original = globalThis.fetch
+  let requests = 0
+  globalThis.fetch = async (route) => {
+    requests += 1
+    assert.equal(route, 'api/ssh-session.hosts')
+    return new Response(JSON.stringify({
+      hosts: [
+        { alias: 'nas', entry: { host: '10.0.0.5' } },
+        { alias: 'Router', entry: { host: 'router.lan', port: 2222 } },
+        { alias: 'broken', entry: { host: '10.0.0.9' } },
+      ],
+      problems: [{ index: 2, field: 'host', rule: 'required' }],
+    }), {
+      status: 200, headers: { 'content-type': 'application/json' },
+    })
+  }
+  try {
+    const signal = new AbortController().signal
+    const rows = await source.candidates({ sessionId: 's' }, { query: 'ssh', signal })
+    assert.deepEqual(rows.map((row) => row.name), ['ssh-nas', 'ssh-Router'])
+    // A host the Host rejects for a problem is not offered.
+    assert.deepEqual((await source.candidates({ sessionId: 's' }, { query: 'ssh-broken', signal })).map((row) => row.name), [])
+    assert.equal(rows[0].section, dictionaries.zh.slashSection)
+    assert.equal(rows[0].description, '10.0.0.5')
+    assert.equal(rows[1].description, 'router.lan:2222')
+    // The prefix after /ssh- filters aliases case-insensitively.
+    assert.deepEqual((await source.candidates({ sessionId: 's' }, { query: 'ssh-r', signal })).map((row) => row.name), ['ssh-Router'])
+    assert.deepEqual((await source.candidates({ sessionId: 's' }, { query: 'ssh-', signal })).map((row) => row.name), ['ssh-nas', 'ssh-Router'])
+    // Queries outside the /ssh prefix and unmatched prefixes do not offer rows; only matching queries fetch.
+    assert.deepEqual(await source.candidates({ sessionId: 's' }, { query: 'compact', signal }), [])
+    assert.deepEqual(await source.candidates({ sessionId: 's' }, { query: '', signal }), [])
+    assert.deepEqual(await source.candidates({ sessionId: 's' }, { query: 'ssh-x', signal }), [])
+    assert.equal(requests, 5)
+    // Picking inserts a reference chip instead of plain text.
+    assert.deepEqual(source.onPick({ candidate: rows[0] }), {
+      insert: { source: 'ssh', ref: 'ssh/nas', label: 'ssh-nas', appearance: 'session', clipboardText: '/ssh-nas' },
+    })
+    assert.deepEqual(source.onPick({ candidate: rows[1] }), {
+      insert: { source: 'ssh', ref: 'ssh/Router', label: 'ssh-Router', appearance: 'session', clipboardText: '/ssh-Router' },
+    })
+    assert.equal(source.onPick({ candidate: { value: undefined } }), undefined)
+    // The chip serializes to the host type the model opens and copies as the slash spelling.
+    assert.equal(await source.codec.serialize('ssh/nas', signal), 'ssh/nas')
+    assert.equal(source.codec.clipboardText('ssh/nas'), '/ssh-nas')
+    // A failed or unreadable host answer offers no rows instead of failing the menu.
+    globalThis.fetch = async () => new Response('offline', { status: 500 })
+    assert.deepEqual(await source.candidates({ sessionId: 's' }, { query: 'ssh', signal }), [])
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
 test('the template the panel offers is fetched from the Host route', async () => {
   const ctx = context()
   plugin.apply(ctx)
-  const face = ctx.entries[0].options.inject()
+  const page = ctx.entries.find(({ options }) => options.name === 'main')
+  const face = page.options.inject()
   const original = globalThis.fetch
   const requests = []
   globalThis.fetch = async (route, init) => {

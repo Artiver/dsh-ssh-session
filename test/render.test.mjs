@@ -51,6 +51,7 @@ function context() {
     components,
     effect: (setup) => setup(),
     locale: { register: () => () => {}, bind: () => (key) => key },
+    inputTriggers: { registerSource: () => () => {} },
     slots: {
       inject: (name, callback) => callback(),
       register: (options, component) => {
@@ -198,4 +199,17 @@ test('the Test button sends the draft entry to the Host and nothing when su has 
   const newTest = find(waiting, (node) => node.type === 'button' && node.props.children.includes('test'))
   await newTest.props.onClick()
   assert.equal(submitted.length, 1)
+})
+
+test('the reference chip icon draws the terminal glyph at the size and class the chip passes', () => {
+  const ctx = context()
+  plugin.apply(ctx)
+  const icon = ctx.components.find(({ options }) => options.name === 'conversation.input.reference.icon')
+  assert.ok(icon !== undefined)
+  assert.equal(icon.options.key, 'ssh')
+  const tree = render(icon.component({ reference: 'ssh/nas', size: 14, className: 'dsh-chip-icon' }))
+  assert.equal(tree.type, 'svg')
+  assert.equal(tree.props.width, 14)
+  assert.equal(tree.props.height, 14)
+  assert.equal(tree.props.className, 'dsh-chip-icon')
 })
