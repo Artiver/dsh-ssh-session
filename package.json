@@ -14,6 +14,12 @@
   "files": [
     "index.js",
     "client.js",
+    "client.shared.js",
+    "client.hosts-form.js",
+    "client.hosts-model.js",
+    "client.hosts-card.js",
+    "client.hosts-page.js",
+    "client.settings.js",
     "lib",
     "cordis.patch.yml",
     "locale",
