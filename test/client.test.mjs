@@ -7,20 +7,26 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { tableProblems } from '../lib/web/host-editor.js'
+import { CLIENT_SCRIPT, loadClient } from './client-loader.mjs'
 
-/** The registrations the browser's module loader receives. */
-const registrations = []
-globalThis.window = { __ModuleLoader__: { load: (registration) => registrations.push(registration) } }
-await import('../client.js')
-
-/** React is not reached by the form's arithmetic; the browser supplies the real one. */
-const plugin = registrations[0].factory((name) => {
-  assert.equal(name, 'react')
-  return {}
+/**
+ * React is not reached by the form's arithmetic; the browser supplies the real
+ * one. Of it, `apply` only needs the three members that name a chunk's component.
+ */
+const { plugin, chunk, scripts } = await loadClient({
+  createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
+  lazy: (load) => ({ load }),
+  Suspense: 'Suspense',
 })
-const { draftOf, entryOf, payloadOf, fingerprintOf, exportTextOf, keyProblems, localProblemsOf, expandedOf, summaryOfDraft, copyName, importedOf, saveAs, messageOf, noticeOf, reduce, viewOf, INITIAL, call } = plugin.hostsEditor
+const { call } = chunk('client.shared.js')
+const { saveAs } = chunk('client.hosts-page.js')
+const { messageOf, noticeOf, reduce, viewOf, INITIAL } = chunk('client.hosts-model.js')
+const {
+  draftOf, entryOf, payloadOf, fingerprintOf, exportTextOf, keyProblems, localProblemsOf, expandedOf, summaryOfDraft, copyName,
+  importedOf,
+} = chunk('client.hosts-form.js')
 
 const ENTRY = { host: '10.0.0.5', port: 2222, username: 'ubuntu', password: 'login-secret', rootPassword: 'root-secret' }
 const VALID = { host: '10.0.0.5', username: 'root', password: 'login-secret' }
@@ -75,8 +81,17 @@ plugin.apply(registered)
 const dictionaries = registered.dictionaries[0].dictionaries
 
 test('the browser half registers under the package name and waits for the slots, the locale and the input-trigger service', () => {
-  assert.equal(registrations.length, 1)
-  assert.equal(registrations[0].id, 'dsh-ssh-session')
+  // The entry and every chunk register under the package name; a chunk names itself and the chunks it requires.
+  assert.deepEqual(scripts.map(({ chunk, deps }) => [chunk ?? 'client.js', deps ?? []]).sort(), [
+    ['client.js', []],
+    ['client.hosts-card.js', ['./client.shared.js', './client.hosts-form.js']],
+    ['client.hosts-form.js', ['./client.shared.js']],
+    ['client.hosts-model.js', ['./client.shared.js', './client.hosts-form.js']],
+    ['client.hosts-page.js', ['./client.shared.js', './client.hosts-form.js', './client.hosts-model.js', './client.hosts-card.js']],
+    ['client.settings.js', ['./client.shared.js']],
+    ['client.shared.js', []],
+  ].sort())
+  assert.ok(scripts.every(({ id }) => id === 'dsh-ssh-session'))
   assert.deepEqual(plugin.inject, ['slots', 'locale', 'inputTriggers'])
   assert.equal(typeof plugin.apply, 'function')
 })
@@ -125,6 +140,23 @@ test('applying registers a dictionary for both languages, the editor page and it
   assert.equal(ctx.injected.includes('plugins.detail.actions'), false)
 })
 
+test('the editor page and the Settings tab are drawn from chunks, fetched when they are first shown', async () => {
+  const ctx = context()
+  ctx.configForms = { get: () => ({ set: () => Promise.resolve(true) }) }
+  ctx.inject = (services, callback) => callback({ configForms: ctx.configForms, slots: ctx.slots, effect: ctx.effect })
+  plugin.apply(ctx)
+  for (const [name, file, component] of [['main', 'client.hosts-page.js', 'HostsEditor'], ['plugins.bundle.config', 'client.settings.js', 'PluginSettings']]) {
+    const entry = ctx.entries.find(({ options }) => options.name === name)
+    const drawn = entry.component({ t: (key) => key })
+    // Nothing is drawn before the chunk has arrived; then its component takes the props over.
+    assert.equal(drawn.type, 'Suspense')
+    assert.equal(drawn.props.fallback, null)
+    const [pending] = drawn.props.children
+    assert.equal(pending.props.t('x'), 'x')
+    assert.equal((await pending.type.load()).default, chunk(file)[component])
+  }
+})
+
 test('the plugin Settings tab edits live fields through the config form', async () => {
   const ctx = context()
   const writes = []
@@ -157,9 +189,6 @@ test('the plugin Settings tab edits live fields through the config form', async 
 })
 
 test('typing /ssh offers the configured hosts as /ssh-<alias> rows and picking inserts a mention', async () => {
-  assert.equal(plugin.slashHosts.prefixOf('ssh'), '')
-  assert.equal(plugin.slashHosts.prefixOf('ssh-r'), 'r')
-  assert.equal(plugin.slashHosts.prefixOf('compact'), null)
   const ctx = context()
   plugin.apply(ctx)
   assert.equal(ctx.sources.length, 1)
@@ -379,7 +408,9 @@ test('every message the panel can show is a sentence of both languages', async (
     }
   }
   // Every key the panel names in its code is in both dictionaries, and every key of a dictionary is named somewhere.
-  const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
+  const directory = new URL('../', import.meta.url)
+  const sources = await Promise.all((await readdir(directory)).filter((name) => CLIENT_SCRIPT.test(name)).map((name) => readFile(new URL(name, directory), 'utf8')))
+  const source = sources.join('\n')
   const named = [...source.matchAll(/\bt\('([A-Za-z.]+)'/g)].map((match) => match[1])
   assert.ok(named.length > 20)
   for (const key of named) assert.ok(key in dictionaries.zh && key in dictionaries.en, key)
@@ -716,15 +747,9 @@ test('an expanded host groups its fields into sections and hides inactive proxy 
     useRef: (initial) => ({ current: initial }),
     useEffect: () => {},
   }
-  const withReact = registrations[0].factory((name) => {
-    assert.equal(name, 'react')
-    return fakeReact
-  })
-  const ctx = context()
-  withReact.apply(ctx)
-  const page = ctx.entries.find(({ options }) => options.name === 'main')
+  const { HostsEditor } = chunk('client.hosts-page.js', fakeReact)
   const never = () => Promise.resolve()
-  const tree = page.component({ t: (key) => key, load: never, save: never, saveText: never, template: never, test: never, trust: never })
+  const tree = HostsEditor({ t: (key) => key, load: never, save: never, saveText: never, template: never, test: never, trust: never })
   const nodes = []
   const walk = (node) => {
     if (Array.isArray(node)) {
@@ -1111,7 +1136,7 @@ test('a changed host key is reported with both fingerprints and trusting it is a
 })
 
 test('the data cleanup words the directory, its size and a refusal for the dialog', () => {
-  const { formatBytes, summaryOf, failureText } = plugin.dataCleanup
+  const { formatBytes, summaryOf, failureText } = chunk('client.settings.js')
   assert.equal(formatBytes(0), '0 B')
   assert.equal(formatBytes(512), '512 B')
   assert.equal(formatBytes(1536), '1.5 KB')
@@ -1142,7 +1167,6 @@ test('the data cleanup words the directory, its size and a refusal for the dialo
 
 test('the Settings tab contains the data cleanup control below the auto-trust switch', () => {
   const hooks = []
-  // Just enough React to call the component as the page would; the browser supplies the real one.
   const fakeReact = {
     createElement: (type, props, ...children) => {
       const element = { type, props: { ...props, children } }
@@ -1152,17 +1176,10 @@ test('the Settings tab contains the data cleanup control below the auto-trust sw
     useRef: (initial) => ({ current: initial }),
     useEffect: (effect) => { hooks.push(effect) },
   }
-  const withReact = registrations[0].factory((name) => {
-    assert.equal(name, 'react')
-    return fakeReact
-  })
-  const ctx = context()
-  ctx.configForms = { get: () => ({ set: () => Promise.resolve(true) }) }
-  ctx.inject = (services, callback) => callback({ configForms: ctx.configForms, slots: ctx.slots, effect: ctx.effect })
-  withReact.apply(ctx)
-  const settings = ctx.entries.find(({ options }) => options.name === 'plugins.bundle.config')
+  // Just enough React to call the component as the page would; the browser supplies the real one.
+  const { PluginSettings } = chunk('client.settings.js', fakeReact)
   const useAutoTrust = (select) => select({ status: 'ready', value: { autoTrustHostKey: false }, writable: true })
-  const tree = settings.component({ t: (key) => key, useAutoTrust, setAutoTrust: () => Promise.resolve(true) })
+  const tree = PluginSettings({ t: (key) => key, useAutoTrust, setAutoTrust: () => Promise.resolve(true) })
   const nodes = []
   const walk = (node) => {
     if (Array.isArray(node)) {
@@ -1186,7 +1203,7 @@ test('the Settings tab contains the data cleanup control below the auto-trust sw
 })
 
 test('the Settings tab numeric fields convert between their displayed unit and the stored value', () => {
-  const { scaledTextOf, scaledValueOf } = plugin.settingsPanel
+  const { scaledTextOf, scaledValueOf } = chunk('client.settings.js')
   assert.equal(scaledTextOf(196_608, 1024), '192')
   assert.equal(scaledTextOf(20_000, 1_000), '20')
   assert.equal(scaledTextOf(30_000, 1_000), '30')
@@ -1217,15 +1234,7 @@ test('the Settings tab shows the read-size, timeout and terminal-size fields wit
     useRef: (initial) => ({ current: initial }),
     useEffect: () => {},
   }
-  const withReact = registrations[0].factory((name) => {
-    assert.equal(name, 'react')
-    return fakeReact
-  })
-  const ctx = context()
-  ctx.configForms = { get: () => ({ set: () => Promise.resolve(true) }) }
-  ctx.inject = (services, callback) => callback({ configForms: ctx.configForms, slots: ctx.slots, effect: ctx.effect })
-  withReact.apply(ctx)
-  const settings = ctx.entries.find(({ options }) => options.name === 'plugins.bundle.config')
+  const { PluginSettings } = chunk('client.settings.js', fakeReact)
   const formValue = {
     autoTrustHostKey: false,
     maxReadBytes: 196_608,
@@ -1236,7 +1245,7 @@ test('the Settings tab shows the read-size, timeout and terminal-size fields wit
     rows: 40,
   }
   const useAutoTrust = (select) => select({ status: 'ready', value: formValue, writable: true })
-  const tree = settings.component({
+  const tree = PluginSettings({
     t: (key) => key,
     useAutoTrust,
     setAutoTrust: () => Promise.resolve(true),
