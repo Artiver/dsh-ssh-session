@@ -110,6 +110,26 @@ window.__ModuleLoader__.load({
       settingsUnavailable: '当前 DSH 无法提供插件设置。',
       settingsReadOnly: '当前部署不能修改设置。',
       settingsSaveFailed: '保存失败，请重试。',
+      settingsInvalidNumber: '请输入大于 0 的数字。',
+      settingsUnitKb: 'KB',
+      settingsUnitSeconds: '秒',
+      settingsUnitColumns: '列',
+      settingsUnitRows: '行',
+      settingsReadSize: '读取大小',
+      settingsMaxReadBytesTitle: '单次返回上限',
+      settingsMaxReadBytesNote: '单次 terminal_send 输出和打开会话时的初始输出最多返回给模型的字节上限，以 KB 显示（maxReadBytes，1 KB = 1024 字节）。超出时只保留最新内容并标记 truncated，可用 terminal_read 分页查看更早的输出。',
+      settingsTime: '时间设置',
+      settingsConnectTimeoutTitle: '连接超时',
+      settingsConnectTimeoutNote: '建立 SSH 连接的总时限，以秒显示（connectTimeoutMs）。配置代理时包含代理拨号和 SSH 握手。',
+      settingsSuPromptTimeoutTitle: 'su 提示等待超时',
+      settingsSuPromptTimeoutNote: '等待 su 密码提示出现的时限，以秒显示（suPromptTimeoutMs）。',
+      settingsTransferTimeoutTitle: '文件传输超时',
+      settingsTransferTimeoutNote: '单次文件上传或下载的总时限，以秒显示（transferTimeoutMs）。',
+      settingsTerminal: '终端大小',
+      settingsColsTitle: '终端列数',
+      settingsColsNote: '远端终端会话的宽度（cols）。',
+      settingsRowsTitle: '终端行数',
+      settingsRowsNote: '远端终端会话的高度（rows）。',
       dataSectionTitle: 'SSH 会话数据',
       dataSectionNote: '主机配置和已知主机指纹保存在数据目录；卸载插件不会删除它们，可以在这里清理。',
       copied: '已复制为 {name}，保存后才会写入文件。',
@@ -269,6 +289,26 @@ window.__ModuleLoader__.load({
       settingsUnavailable: 'Plugin settings are not available in this DSH deployment.',
       settingsReadOnly: 'Settings cannot be changed in this deployment.',
       settingsSaveFailed: 'Could not save. Please try again.',
+      settingsInvalidNumber: 'Enter a number greater than zero.',
+      settingsUnitKb: 'KB',
+      settingsUnitSeconds: 's',
+      settingsUnitColumns: 'cols',
+      settingsUnitRows: 'rows',
+      settingsReadSize: 'Read size',
+      settingsMaxReadBytesTitle: 'Maximum returned size',
+      settingsMaxReadBytesNote: 'Upper bound in bytes for one terminal_send output and the initial output when a session opens, shown in KB (maxReadBytes; 1 KB = 1024 bytes). Larger output keeps only the newest part and is marked truncated; terminal_read pages the rest.',
+      settingsTime: 'Timeouts',
+      settingsConnectTimeoutTitle: 'Connection timeout',
+      settingsConnectTimeoutNote: 'Total limit for establishing the SSH connection, shown in seconds (connectTimeoutMs). Includes proxy dialing and the SSH handshake when a proxy is configured.',
+      settingsSuPromptTimeoutTitle: 'su prompt timeout',
+      settingsSuPromptTimeoutNote: 'How long to wait for the su password prompt, shown in seconds (suPromptTimeoutMs).',
+      settingsTransferTimeoutTitle: 'Transfer timeout',
+      settingsTransferTimeoutNote: 'Total limit for one file upload or download, shown in seconds (transferTimeoutMs).',
+      settingsTerminal: 'Terminal size',
+      settingsColsTitle: 'Terminal columns',
+      settingsColsNote: 'Width of the remote terminal session (cols).',
+      settingsRowsTitle: 'Terminal rows',
+      settingsRowsNote: 'Height of the remote terminal session (rows).',
       dataSectionTitle: 'SSH session data',
       dataSectionNote: 'Host configuration and known-host fingerprints are kept in the data directory; uninstalling the plugin does not remove them, so delete them here.',
       copied: 'Copied as {name}. It is written to the file when you save.',
@@ -394,12 +434,21 @@ window.__ModuleLoader__.load({
     /** Styles of the plugin's Settings tab card; the plugin manager page does not load the editor's CSS. */
     const SETTINGS_CSS = `
 .dsh-ssh-settings{display:flex;flex-direction:column;max-width:720px}
+.dsh-ssh-settingsGroup{display:flex;flex-direction:column;padding-top:16px}
+.dsh-ssh-settingsGroupTitle{margin:0;font-size:12px;line-height:18px;font-weight:600;color:var(--dsw-alias-label-secondary)}
 .dsh-ssh-settingsRow{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;padding:16px 0;border-bottom:0.5px solid var(--dsw-alias-border-l2)}
 .dsh-ssh-settingsText{display:flex;flex-direction:column;gap:4px;min-width:0}
 .dsh-ssh-settingsTitle{font-size:14px;line-height:20px;font-weight:500}
 .dsh-ssh-settingsNote,.dsh-ssh-settingsError{margin:0;font-size:12px;line-height:18px}
 .dsh-ssh-settingsNote{color:var(--dsw-alias-label-secondary)}
 .dsh-ssh-settingsError{color:var(--dsw-alias-state-error-primary)}
+.dsh-ssh-settingsControl{display:flex;flex:none;align-items:center;gap:8px}
+.dsh-ssh-settingsUnit{flex:none;min-width:24px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.dsh-ssh-settingsNumber{box-sizing:border-box;flex:none;width:120px;height:32px;padding:0 10px;border:0.5px solid var(--dsw-alias-border-l4,var(--dsw-alias-border-l2));border-radius:var(--dsw-radius-md,6px);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:20px;text-align:right;font-variant-numeric:tabular-nums;transition:border-color .12s ease}
+.dsh-ssh-settingsNumber:focus{outline:none;border-color:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary))}
+.dsh-ssh-settingsNumber:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary));outline-offset:1px}
+.dsh-ssh-settingsNumber[data-invalid='true']{border-color:var(--dsw-alias-state-error-primary)}
+.dsh-ssh-settingsNumber:disabled{opacity:.5;cursor:default}
 .dsh-ssh-settingsSwitch{appearance:none;flex:none;position:relative;box-sizing:border-box;width:36px;height:20px;margin:2px 0 0;border:0;border-radius:999px;background:var(--dsw-alias-border-l3,var(--dsw-alias-border-l2));cursor:pointer;transition:background .15s ease}
 .dsh-ssh-settingsSwitch::after{content:'';position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--dsw-alias-label-primary-foreground,#fff);transition:transform .15s ease}
 .dsh-ssh-settingsSwitch:checked{background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary))}
@@ -1441,14 +1490,13 @@ ${BUTTON_CSS}
     }
 
     /**
-     * The plugin Settings tab card: edits the live `autoTrustHostKey` field of
-     * the Host config row through `configForms`, so the setting applies without
-     * remounting the plugin or closing its sessions.
-     * @param props - the injected form hook, writer and translator.
-     * @returns the settings card.
+     * The Settings tab's auto-trust row: edits the live `autoTrustHostKey`
+     * field of the Host config row through `configForms`, so the setting
+     * applies without remounting the plugin or closing its sessions.
+     * @param props - the form snapshot, writer and translator.
+     * @returns the auto-trust row.
      */
-    function AutoTrustSettings({ t, useAutoTrust, setAutoTrust }) {
-      const form = useAutoTrust(value => value)
+    function AutoTrustSettings({ t, form, setAutoTrust }) {
       const [busy, setBusy] = useState(false)
       const [failed, setFailed] = useState(false)
       const ready = form.status === 'ready'
@@ -1482,16 +1530,146 @@ ${BUTTON_CSS}
     }
 
     /**
-     * The plugin Settings tab: the live auto-trust field and the data-directory
-     * cleanup control, shown together below the plugin's header.
+     * Show a stored byte or millisecond value in its settings unit, such as KB
+     * or seconds, without a trailing ".0" for whole units.
+     * @param value - the value as the Host stores it.
+     * @param scale - how many stored units make one displayed unit.
+     * @returns the text for the field.
+     */
+    function scaledTextOf(value, scale) {
+      return String(value / scale)
+    }
+
+    /**
+     * Read a settings field in its displayed unit and convert it to the stored
+     * unit. Only numbers above zero are accepted; a converted value that is not
+     * a positive safe integer (after rounding to the nearest stored unit) is
+     * refused, so a blank or malformed draft never reaches the Host.
+     * @param text - the text in the field.
+     * @param scale - how many stored units make one displayed unit.
+     * @returns the stored integer, or undefined when the text is not valid.
+     */
+    function scaledValueOf(text, scale) {
+      const trimmed = String(text).trim()
+      const pattern = scale === 1 ? /^\d+$/ : /^\d+(?:\.\d+)?$/
+      if (!pattern.test(trimmed)) return undefined
+      const number = Number(trimmed)
+      if (!Number.isFinite(number) || number <= 0) return undefined
+      const value = Math.round(number * scale)
+      return Number.isSafeInteger(value) && value >= 1 ? value : undefined
+    }
+
+    /**
+     * One live numeric setting. The value is edited as text, checked as a
+     * positive number in its displayed unit, converted back to the stored unit,
+     * and written when the field loses focus or Enter is pressed, so a
+     * half-typed number is never saved. A blank or malformed value stays on the
+     * page with a problem instead of being sent to the Host.
+     * @param props - the form snapshot, writer, translator and field labels.
+     * @returns the settings row.
+     */
+    function NumberSetting({ t, field, titleKey, noteKey, unitKey, scale, form, setSetting }) {
+      const [draft, setDraft] = useState(undefined)
+      const [busy, setBusy] = useState(false)
+      const [failed, setFailed] = useState(false)
+      const [invalid, setInvalid] = useState(false)
+      const ready = form.status === 'ready'
+      const value = form.value?.[field]
+      const shown = draft === undefined ? (typeof value === 'number' ? scaledTextOf(value, scale) : '') : draft
+      const disabled = busy || !ready || !form.writable || typeof setSetting !== 'function'
+      const titleId = `dsh-ssh-setting-${field}-title`
+      const noteId = `dsh-ssh-setting-${field}-note`
+      const errorId = `dsh-ssh-setting-${field}-error`
+      const commit = () => {
+        if (draft === undefined || disabled) return
+        const next = scaledValueOf(draft, scale)
+        if (next === undefined) {
+          setInvalid(true)
+          return
+        }
+        setInvalid(false)
+        setFailed(false)
+        if (next === value) {
+          setDraft(undefined)
+          return
+        }
+        setBusy(true)
+        Promise.resolve().then(() => setSetting(field, next)).then(
+          (accepted) => {
+            if (accepted) setDraft(undefined)
+            else setFailed(true)
+          },
+          () => { setFailed(true) },
+        ).finally(() => { setBusy(false) })
+      }
+      const change = (event) => {
+        setDraft(event.target.value)
+        setInvalid(false)
+        setFailed(false)
+      }
+      return h('div', { className: 'dsh-ssh-settingsRow' },
+        h('div', { className: 'dsh-ssh-settingsText' },
+          h('div', { id: titleId, className: 'dsh-ssh-settingsTitle' }, t(titleKey)),
+          h('p', { id: noteId, className: 'dsh-ssh-settingsNote' }, t(noteKey)),
+          invalid ? h('p', { id: errorId, className: 'dsh-ssh-settingsError', role: 'alert' }, t('settingsInvalidNumber')) : null,
+          failed ? h('p', { className: 'dsh-ssh-settingsError', role: 'alert' }, t('settingsSaveFailed')) : null),
+        h('div', { className: 'dsh-ssh-settingsControl' },
+          h('input', {
+            type: 'text',
+            inputMode: scale === 1 ? 'numeric' : 'decimal',
+            className: 'dsh-ssh-settingsNumber',
+            value: shown,
+            disabled,
+            'aria-labelledby': titleId,
+            'aria-describedby': invalid ? errorId : noteId,
+            'aria-invalid': invalid ? 'true' : undefined,
+            'data-invalid': invalid ? 'true' : undefined,
+            onChange: change,
+            onBlur: commit,
+            onKeyDown: (event) => {
+              if (event.key !== 'Enter') return
+              event.preventDefault()
+              commit()
+            },
+          }),
+          h('span', { className: 'dsh-ssh-settingsUnit', 'aria-hidden': 'true' }, t(unitKey))))
+    }
+
+    /**
+     * The plugin Settings tab: the live auto-trust switch, the read-size,
+     * timeout and terminal-size fields, and the data-directory cleanup control,
+     * shown together below the plugin's header.
      * @param props - the injected config form, writer and translator.
      * @returns the settings tab content.
      */
     function PluginSettings(props) {
       const { t } = props
+      const form = props.useAutoTrust(value => value)
+      const number = (field, titleKey, noteKey, unitKey, scale) => h(NumberSetting, {
+        t,
+        field,
+        titleKey,
+        noteKey,
+        unitKey,
+        scale,
+        form,
+        setSetting: props.setSetting,
+      })
       return h('div', { className: 'dsh-ssh-settings' },
         h('style', null, SETTINGS_CSS),
-        h(AutoTrustSettings, props),
+        h(AutoTrustSettings, { t, form, setAutoTrust: props.setAutoTrust }),
+        h('div', { className: 'dsh-ssh-settingsGroup' },
+          h('div', { className: 'dsh-ssh-settingsGroupTitle' }, t('settingsReadSize')),
+          number('maxReadBytes', 'settingsMaxReadBytesTitle', 'settingsMaxReadBytesNote', 'settingsUnitKb', 1024)),
+        h('div', { className: 'dsh-ssh-settingsGroup' },
+          h('div', { className: 'dsh-ssh-settingsGroupTitle' }, t('settingsTime')),
+          number('connectTimeoutMs', 'settingsConnectTimeoutTitle', 'settingsConnectTimeoutNote', 'settingsUnitSeconds', 1_000),
+          number('suPromptTimeoutMs', 'settingsSuPromptTimeoutTitle', 'settingsSuPromptTimeoutNote', 'settingsUnitSeconds', 1_000),
+          number('transferTimeoutMs', 'settingsTransferTimeoutTitle', 'settingsTransferTimeoutNote', 'settingsUnitSeconds', 1_000)),
+        h('div', { className: 'dsh-ssh-settingsGroup' },
+          h('div', { className: 'dsh-ssh-settingsGroupTitle' }, t('settingsTerminal')),
+          number('cols', 'settingsColsTitle', 'settingsColsNote', 'settingsUnitColumns', 1),
+          number('rows', 'settingsRowsTitle', 'settingsRowsNote', 'settingsUnitRows', 1)),
         h('div', { className: 'dsh-ssh-settingsRow' },
           h('div', { className: 'dsh-ssh-settingsText' },
             h('div', { className: 'dsh-ssh-settingsTitle' }, t('dataSectionTitle')),
@@ -2033,6 +2211,8 @@ ${BUTTON_CSS}
       hostsEditor: { draftOf, entryOf, payloadOf, fingerprintOf, exportTextOf, keyProblems, localProblemsOf, expandedOf, summaryOfDraft, copyName, importedOf, saveAs, messageOf, noticeOf, reduce, viewOf, INITIAL, call },
       /** The data cleanup's arithmetic and wording, likewise without React. */
       dataCleanup: { formatBytes, summaryOf, failureText },
+      /** The Settings tab's field validation, likewise without React. */
+      settingsPanel: { scaledTextOf, scaledValueOf },
       inject: ['slots', 'locale'],
       /**
        * Register the dictionary, the editor as a global panel, and the sidebar
@@ -2077,6 +2257,7 @@ ${BUTTON_CSS}
               inject: () => ({
                 hooks: { autoTrust: form },
                 setAutoTrust: (value) => form.set('autoTrustHostKey', value),
+                setSetting: (field, value) => form.set(field, value),
               }),
             }, PluginSettings)), 'ssh-session: bundle settings')
           })

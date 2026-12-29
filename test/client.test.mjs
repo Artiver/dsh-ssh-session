@@ -115,7 +115,7 @@ test('applying registers a dictionary for both languages, the editor page and it
   assert.equal(ctx.injected.includes('plugins.detail.actions'), false)
 })
 
-test('the plugin Settings tab edits autoTrustHostKey through the live config form', async () => {
+test('the plugin Settings tab edits live fields through the config form', async () => {
   const ctx = context()
   const writes = []
   const form = {
@@ -141,8 +141,9 @@ test('the plugin Settings tab edits autoTrustHostKey through the live config for
   assert.equal(entry.options.locale, 'sshSession')
   const face = entry.options.inject()
   assert.equal(face.hooks.autoTrust, form)
+  assert.equal(await face.setSetting('maxReadBytes', 32_768), true)
   assert.equal(await face.setAutoTrust(true), true)
-  assert.deepEqual(writes, [['autoTrustHostKey', true]])
+  assert.deepEqual(writes, [['maxReadBytes', 32_768], ['autoTrustHostKey', true]])
 })
 
 test('the template the panel offers is fetched from the Host route', async () => {
@@ -1052,4 +1053,89 @@ test('the Settings tab contains the data cleanup control below the auto-trust sw
   // No click has happened in this call, so the dialog stays closed; the effects are there for when one does.
   assert.equal(nodes.some((node) => node?.props?.className === 'dsh-ssh-dataBackdrop'), false)
   assert.equal(hooks.length, 3)
+})
+
+test('the Settings tab numeric fields convert between their displayed unit and the stored value', () => {
+  const { scaledTextOf, scaledValueOf } = plugin.settingsPanel
+  assert.equal(scaledTextOf(196_608, 1024), '192')
+  assert.equal(scaledTextOf(20_000, 1_000), '20')
+  assert.equal(scaledTextOf(30_000, 1_000), '30')
+  assert.equal(scaledTextOf(600_000, 1_000), '600')
+  assert.equal(scaledTextOf(1_234, 1_000), '1.234')
+  assert.equal(scaledValueOf('192', 1024), 196_608)
+  assert.equal(scaledValueOf('20', 1_000), 20_000)
+  assert.equal(scaledValueOf('0.5', 1_000), 500)
+  assert.equal(scaledValueOf('1.5', 1_000), 1_500)
+  assert.equal(scaledValueOf('0.0009765625', 1024), 1)
+  assert.equal(scaledValueOf('160', 1), 160)
+  assert.equal(scaledValueOf(String(Number.MAX_SAFE_INTEGER), 1), Number.MAX_SAFE_INTEGER)
+  for (const text of ['', ' ', '0', '-1', 'abc', '1e3']) {
+    assert.equal(scaledValueOf(text, 1_000), undefined, JSON.stringify(text))
+  }
+  for (const text of ['1.5', '0.5']) assert.equal(scaledValueOf(text, 1), undefined, text)
+  assert.equal(scaledValueOf('0.0001', 1_000), undefined)
+  assert.equal(scaledValueOf(String(Number.MAX_SAFE_INTEGER), 1_000), undefined)
+})
+
+test('the Settings tab shows the read-size, timeout and terminal-size fields with their live values', () => {
+  const fakeReact = {
+    createElement: (type, props, ...children) => {
+      const element = { type, props: { ...props, children } }
+      return typeof type === 'function' ? type({ ...props, children }) : element
+    },
+    useState: (initial) => [initial, () => {}],
+    useRef: (initial) => ({ current: initial }),
+    useEffect: () => {},
+  }
+  const withReact = registrations[0].factory((name) => {
+    assert.equal(name, 'react')
+    return fakeReact
+  })
+  const ctx = context()
+  ctx.configForms = { get: () => ({ set: () => Promise.resolve(true) }) }
+  ctx.inject = (services, callback) => callback({ configForms: ctx.configForms, slots: ctx.slots, effect: ctx.effect })
+  withReact.apply(ctx)
+  const settings = ctx.entries.find(({ options }) => options.name === 'plugins.bundle.config')
+  const formValue = {
+    autoTrustHostKey: false,
+    maxReadBytes: 196_608,
+    connectTimeoutMs: 20_000,
+    suPromptTimeoutMs: 30_000,
+    transferTimeoutMs: 600_000,
+    cols: 160,
+    rows: 40,
+  }
+  const useAutoTrust = (select) => select({ status: 'ready', value: formValue, writable: true })
+  const tree = settings.component({
+    t: (key) => key,
+    useAutoTrust,
+    setAutoTrust: () => Promise.resolve(true),
+    setSetting: () => Promise.resolve(true),
+  })
+  const nodes = []
+  const walk = (node) => {
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item)
+      return
+    }
+    if (node === null || typeof node !== 'object') return
+    nodes.push(node)
+    if (node.props?.children !== undefined) walk(node.props.children)
+  }
+  walk(tree)
+  const groupTitles = nodes.filter((node) => node?.props?.className === 'dsh-ssh-settingsGroupTitle')
+  assert.deepEqual(groupTitles.map((node) => node.props.children[0]), ['settingsReadSize', 'settingsTime', 'settingsTerminal'])
+  const inputs = nodes.filter((node) => node?.props?.className === 'dsh-ssh-settingsNumber')
+  assert.deepEqual(inputs.map((node) => node.props.value), ['192', '20', '30', '600', '160', '40'])
+  assert.deepEqual(inputs.map((node) => node.props.inputMode), ['decimal', 'decimal', 'decimal', 'decimal', 'numeric', 'numeric'])
+  const units = nodes.filter((node) => node?.props?.className === 'dsh-ssh-settingsUnit')
+  assert.deepEqual(units.map((node) => node.props.children[0]), [
+    'settingsUnitKb', 'settingsUnitSeconds', 'settingsUnitSeconds', 'settingsUnitSeconds', 'settingsUnitColumns', 'settingsUnitRows',
+  ])
+  for (const input of inputs) {
+    assert.equal(input.type, 'input')
+    assert.equal(input.props.disabled, false)
+    assert.equal(input.props.onChange instanceof Function, true)
+    assert.equal(input.props.onBlur instanceof Function, true)
+  }
 })

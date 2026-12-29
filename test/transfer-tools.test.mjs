@@ -226,6 +226,36 @@ test('a transfer deadline aborts the implementation and reports a timeout', asyn
   assert.match(seen[0].signal.reason.message, /File transfer timed out after 30 ms/)
 })
 
+test('the transfer timeout follows a live config change after the tool was created', async (t) => {
+  const seen = []
+  const config = configForHosts(t, { nas: { host: '10.0.0.5', username: 'u', password: 'p' } }, { transferTimeoutMs: 30 })
+  const room = workspace(t)
+  room.write('src.txt', 'hi')
+  const tool = createTransferTool({
+    config,
+    workingDirectory: { ensure: async () => room.root, host: () => undefined },
+    transfers: {
+      scp: {
+        upload: (options) => {
+          seen.push(options)
+          return new Promise((resolve, reject) => {
+            options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true })
+          })
+        },
+        download: async () => ({ bytes: 0 }),
+      },
+    },
+  })
+  assert.equal(tool.timeoutMs, 30)
+  config.transferTimeoutMs = 15
+  assert.equal(tool.timeoutMs, 15)
+  await assert.rejects(
+    tool.execute(upload({ localPath: 'src.txt', remotePath: '/tmp/x' }), execution()),
+    /File transfer timed out after 15 ms/,
+  )
+  assert.match(seen[0].signal.reason.message, /File transfer timed out after 15 ms/)
+})
+
 test('caller cancellation aborts the transfer and reports it as cancelled', async (t) => {
   const seen = []
   const config = configForHosts(t, { nas: { host: '10.0.0.5', username: 'u', password: 'p' } }, { transferTimeoutMs: 5_000 })

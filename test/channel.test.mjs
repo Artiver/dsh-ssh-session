@@ -86,6 +86,20 @@ test('a long login banner is cut to its end for the model, and stays whole in th
   await session.close('test done')
 })
 
+test('a running session follows a live maxReadBytes change', async (t) => {
+  const host = await startFakeHost(ACCOUNT)
+  t.after(host.close)
+  const config = configFor(t, host.port, ACCOUNT, { maxReadBytes: 65_536 })
+  const session = await openChannelSession(config, loadEntry(config.hostsFile, 'fake'))
+  t.after(() => session.close('test teardown'))
+  assert.equal(session.read({ offset: 0, count: 1_000 }).truncated, false)
+  config.maxReadBytes = 24
+  const bounded = session.read({ offset: 0, count: 1_000 })
+  assert.equal(bounded.truncated, true)
+  assert.ok(Buffer.byteLength(bounded.text) <= 24)
+  await session.close('test done')
+})
+
 test('a host with a SOCKS5 proxy is reached through the proxy, which resolves the hostname', async (t) => {
   const host = await startFakeHost(ACCOUNT)
   t.after(host.close)

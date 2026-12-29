@@ -37,12 +37,42 @@ import { createTransferTool } from './lib/transfer/tools.js'
 export const name = 'ssh-session'
 /** The terminal registry that receives the backends, the tool registry, the workspace service, and the prompt sections. */
 export const inject = ['terminals', 'systemPrompt', 'tools', 'workingDirectory']
+
 /**
- * Plugin config schema. `autoTrustHostKey` is volatile: the plugin's Settings
- * card edits it live, and every new connection reads its current value.
+ * Fields the Settings tab edits live. Each is volatile in the Config schema, so
+ * Cordis hands apply() a reference whose value changes without remounting the
+ * plugin; resolveConfig unwraps the references and apply() re-exposes them as
+ * getters on the resolved configuration.
+ */
+const LIVE_DEFAULTS = {
+  autoTrustHostKey: false,
+  // One send's output and the MOTD of a new session are each bounded by this. A command that
+  // prints more is cut to its newest bytes; the model pages the rest with terminal_read, whose
+  // scrollback is bounded separately, so nothing is lost. The shipped terminal tool's own result
+  // cap is 256 KiB, so a value at or above that leaves the model with no bound at all.
+  maxReadBytes: 196_608,
+  connectTimeoutMs: 20_000,
+  suPromptTimeoutMs: 30_000,
+  transferTimeoutMs: 600_000,
+  cols: 160,
+  rows: 40,
+}
+const LIVE_FIELDS = Object.keys(LIVE_DEFAULTS)
+/** @param field - the live number field. @returns its positive-integer schema. */
+const liveInteger = (field) => Schema.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(LIVE_DEFAULTS[field]).volatile()
+/**
+ * Plugin config schema. These fields are volatile: the plugin's Settings card
+ * edits them live, and connections, transfers and new sessions read their
+ * current values without restarting the plugin.
  */
 export const Config = Schema.object({
-  autoTrustHostKey: Schema.boolean().default(false).volatile(),
+  autoTrustHostKey: Schema.boolean().default(LIVE_DEFAULTS.autoTrustHostKey).volatile(),
+  maxReadBytes: liveInteger('maxReadBytes'),
+  connectTimeoutMs: liveInteger('connectTimeoutMs'),
+  suPromptTimeoutMs: liveInteger('suPromptTimeoutMs'),
+  transferTimeoutMs: liveInteger('transferTimeoutMs'),
+  cols: liveInteger('cols'),
+  rows: liveInteger('rows'),
 })
 
 const POSITIVE_INTEGERS = [
@@ -70,36 +100,24 @@ export function resolveConfig(raw = {}, { env = process.env } = {}) {
   const directory = dataDirectory(env)
   // Cordis hands a volatile Config field to apply() as a stable reference; direct
   // callers and tests pass the plain value. Normalize only for validation/defaults.
-  const input = {
-    ...raw,
-    ...(typeof raw.autoTrustHostKey?.get === 'function'
-      ? { autoTrustHostKey: raw.autoTrustHostKey.get() }
-      : {}),
+  const input = { ...raw }
+  for (const field of LIVE_FIELDS) {
+    if (typeof raw[field]?.get === 'function') input[field] = raw[field].get()
   }
   const config = {
     hostsFile: join(directory, 'ssh-hosts.json'),
     hostsRescanMs: 0,
     knownHostsFile: join(directory, 'known-hosts.json'),
     hostKeyPolicy: 'tofu',
-    autoTrustHostKey: false,
     approval: 'never',
-    cols: 160,
-    rows: 40,
-    connectTimeoutMs: 20_000,
-    suPromptTimeoutMs: 30_000,
     promptTailGraceMs: 150,
     idleSilenceMs: 2_000,
     markerIdleMs: 10_000,
     timeoutMs: 30_000,
-    // One send's output and the MOTD of a new session are each bounded by this. A command that
-    // prints more is cut to its newest bytes; the model pages the rest with terminal_read, whose
-    // scrollback is bounded separately, so nothing is lost. The shipped terminal tool's own result
-    // cap is 256 KiB, so a value at or above that leaves the model with no bound at all.
-    maxReadBytes: 49_152,
     scrollbackLines: 2_000,
     scrollbackMaxBytes: 1_048_576,
-    transferTimeoutMs: 600_000,
     promptMarker: true,
+    ...LIVE_DEFAULTS,
     ...input,
   }
   for (const field of ['hostsFile', 'knownHostsFile']) {
@@ -206,14 +224,16 @@ async function requestHostKeyTrust(ctx, agent, alias, error, signal, toolName) {
 export function apply(ctx, raw = {}) {
   const here = dirname(fileURLToPath(import.meta.url))
   const config = resolveConfig(raw)
-  // A volatile field arrives as a stable reference updated in place by the
-  // Loader; expose its current value on every read so connections follow the setting.
-  const autoTrustHostKey = raw?.autoTrustHostKey
-  if (typeof autoTrustHostKey?.get === 'function') {
-    Object.defineProperty(config, 'autoTrustHostKey', {
+  // Volatile fields arrive as stable references updated in place by the Loader;
+  // expose each current value on every read so connections and transfers follow
+  // the setting without remounting the plugin.
+  for (const field of LIVE_FIELDS) {
+    const reference = raw?.[field]
+    if (typeof reference?.get !== 'function') continue
+    Object.defineProperty(config, field, {
       configurable: true,
       enumerable: true,
-      get: () => autoTrustHostKey.get() === true,
+      get: field === 'autoTrustHostKey' ? () => reference.get() === true : () => reference.get(),
     })
   }
   config.moduleDirs = [

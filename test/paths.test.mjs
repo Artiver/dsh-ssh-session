@@ -82,7 +82,7 @@ test('the configuration defaults match the documented timings and transfer budge
   assert.equal(config.idleSilenceMs, 2_000)
   assert.equal(config.markerIdleMs, 10_000)
   assert.equal(config.timeoutMs, 30_000)
-  assert.equal(config.maxReadBytes, 49_152)
+  assert.equal(config.maxReadBytes, 196_608)
   assert.equal(config.scrollbackLines, 2_000)
   assert.equal(config.scrollbackMaxBytes, 1_048_576)
   assert.equal(config.transferTimeoutMs, 600_000)
@@ -96,16 +96,42 @@ test('the configuration defaults match the documented timings and transfer budge
   assert.equal(tuned.autoTrustHostKey, true)
 })
 
-test('the plugin Config schema validates autoTrustHostKey as a live field', () => {
-  const parsed = Config['~standard'].validate({ autoTrustHostKey: true, hostsFile: 'hosts.json' })
+test('the plugin Config schema validates the Settings tab fields as live fields', () => {
+  const values = {
+    autoTrustHostKey: true,
+    maxReadBytes: 65_536,
+    connectTimeoutMs: 8_000,
+    suPromptTimeoutMs: 5_000,
+    transferTimeoutMs: 30_000,
+    cols: 120,
+    rows: 30,
+  }
+  const parsed = Config['~standard'].validate({ ...values, hostsFile: 'hosts.json' })
   assert.equal('issues' in parsed, false)
-  assert.equal(parsed.value.autoTrustHostKey.get(), true)
+  for (const [field, value] of Object.entries(values)) assert.equal(parsed.value[field].get(), value, field)
   // Unknown existing config fields stay in the resolved config for resolveConfig to handle.
   assert.equal(parsed.value.hostsFile, 'hosts.json')
   const rejected = Config['~standard'].validate({ autoTrustHostKey: 'yes' })
   assert.ok(Array.isArray(rejected.issues) && rejected.issues.length > 0)
-  // A volatile reference passed directly to resolveConfig is read like a plain value.
-  assert.equal(resolveConfig({ autoTrustHostKey: { get: () => true } }, { env: {} }).autoTrustHostKey, true)
+  for (const field of ['maxReadBytes', 'connectTimeoutMs', 'suPromptTimeoutMs', 'transferTimeoutMs', 'cols', 'rows']) {
+    for (const value of [0, -1, 1.5, '10', Number.MAX_SAFE_INTEGER + 1]) {
+      const invalid = Config['~standard'].validate({ [field]: value })
+      assert.ok(Array.isArray(invalid.issues) && invalid.issues.length > 0, `${field}=${String(value)}`)
+    }
+  }
+  // An omitted field still reaches the form with its documented default.
+  const defaults = Config['~standard'].validate({})
+  assert.equal('issues' in defaults, false)
+  assert.equal(defaults.value.maxReadBytes.get(), 196_608)
+  assert.equal(defaults.value.connectTimeoutMs.get(), 20_000)
+  assert.equal(defaults.value.suPromptTimeoutMs.get(), 30_000)
+  assert.equal(defaults.value.transferTimeoutMs.get(), 600_000)
+  assert.equal(defaults.value.cols.get(), 160)
+  assert.equal(defaults.value.rows.get(), 40)
+  // Volatile references passed directly to resolveConfig are read like plain values.
+  const refs = Object.fromEntries(Object.entries(values).map(([field, value]) => [field, { get: () => value }]))
+  const resolved = resolveConfig({ ...refs, hostsFile: 'hosts.json', knownHostsFile: 'trust.json' }, { env: {} })
+  for (const [field, value] of Object.entries(values)) assert.equal(resolved[field], value, field)
 })
 
 test('the configuration refuses values that could not work and names the field', () => {

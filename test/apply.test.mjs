@@ -378,6 +378,34 @@ test('autoTrustHostKey reads a volatile config reference without remounting the 
   assert.equal(backend.config.autoTrustHostKey, false)
 })
 
+test('the numeric Settings fields follow volatile config references without remounting the plugin', (t) => {
+  const values = {
+    maxReadBytes: 1_024,
+    connectTimeoutMs: 5_000,
+    suPromptTimeoutMs: 6_000,
+    transferTimeoutMs: 7_000,
+    cols: 120,
+    rows: 30,
+  }
+  const refs = Object.fromEntries(Object.entries(values).map(([field]) => [field, { get: () => values[field] }]))
+  const { ctx, config, state } = harness(t)
+  writeLater(config.hostsFile, hostTable(['nas']))
+  apply(ctx, { ...config, ...refs })
+  const backend = state.backends[0]
+  for (const [field, value] of Object.entries(values)) assert.equal(backend.config[field], value, field)
+  Object.assign(values, {
+    maxReadBytes: 2_048,
+    connectTimeoutMs: 5_500,
+    suPromptTimeoutMs: 6_500,
+    transferTimeoutMs: 7_500,
+    cols: 100,
+    rows: 20,
+  })
+  for (const [field, value] of Object.entries(values)) assert.equal(backend.config[field], value, field)
+  const transfer = state.tools.find((tool) => tool.name === 'file_transfer')
+  assert.equal(transfer.timeoutMs, 7_500)
+})
+
 test('the plugin exports the services it waits for', async () => {
   const module = await import('../index.js')
   assert.deepEqual([...module.inject].sort(), ['systemPrompt', 'terminals', 'tools', 'workingDirectory'])

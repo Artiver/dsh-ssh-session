@@ -25,7 +25,9 @@
           name: '@deepseek-ai/dsh-tool-terminal'
         - id: ssh-session-backend
           name: 'dsh-ssh-session'
-          # autoTrustHostKey is a live setting edited in the plugin's Settings
-          # tab; setting it here to true also accepts changed or unknown host
-          # keys automatically (only for a trusted environment).
+          # autoTrustHostKey, maxReadBytes, connectTimeoutMs,
+          # suPromptTimeoutMs, transferTimeoutMs, cols and rows are live settings
+          # edited in the plugin's Settings tab. Setting autoTrustHostKey here to
+          # true also accepts changed or unknown host keys automatically (only
+          # for a trusted environment).
           config: {}

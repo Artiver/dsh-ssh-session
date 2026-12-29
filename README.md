@@ -233,7 +233,7 @@ DSH 没有“插件卸载时执行”的钩子：`remove_bundle` 先停用并卸
 
 ## 配置项
 
-插件详情页的 **设置** 标签提供 **自动信任主机指纹** 开关，对应下表的 `autoTrustHostKey`。切换后写入当前 profile 的配置并立即生效，不需要重启插件，也不会关闭已有会话。
+插件详情页的 **设置** 标签提供 **自动信任主机指纹** 开关，以及 **读取大小**、**时间设置**、**终端大小** 三组数值项，对应下表的 `autoTrustHostKey`、`maxReadBytes`、`connectTimeoutMs`、`suPromptTimeoutMs`、`transferTimeoutMs`、`cols`、`rows`。设置页里 `maxReadBytes` 以 KB 显示（1 KB = 1024 字节），三个超时以秒显示，保存时换算回字节和毫秒。修改会写入当前 profile 的配置并立即生效，不需要重启插件，也不会关闭已有会话：`maxReadBytes` 对运行中的会话立即生效，超时在下次连接、`su` 或传输时生效，`cols`、`rows` 对之后打开的会话生效。
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
@@ -243,12 +243,12 @@ DSH 没有“插件卸载时执行”的钩子：`remove_bundle` 先停用并卸
 | `hostKeyPolicy` | `tofu` | 首次连接记录主机指纹；`strict` 拒绝未知主机。指纹变化默认拒绝，需在 **SSH 主机** 面板或运行时审批弹窗确认新指纹后才会更新；设置 `autoTrustHostKey` 可自动信任 |
 | `autoTrustHostKey` | `false` | 为 `true` 时自动信任并记录主机指纹：首次连接、指纹变化以及 `strict` 下的未知主机都会直接更新信任库，不弹窗也不拒绝。可在插件详情页的 **设置** 标签中切换；这会绕过主机指纹校验，只应在可信环境中使用 |
 | `knownHostsFile` | `$DSH_HOME/dsh-ssh-session/known-hosts.json` | 信任库，相对路径的规则同上 |
-| `cols`、`rows` | `160`、`40` | 远端终端的大小 |
-| `connectTimeoutMs`、`suPromptTimeoutMs` | `20000`、`30000` | 连接超时（配置了代理时包含代理拨号和 SSH 握手）、等待 `su` 密码提示的时限 |
+| `cols`、`rows` | `160`、`40` | 远端终端的大小。可在 **设置** 标签中修改，对之后打开的会话生效 |
+| `connectTimeoutMs`、`suPromptTimeoutMs` | `20000`、`30000` | 连接超时（配置了代理时包含代理拨号和 SSH 握手）、等待 `su` 密码提示的时限。可在 **设置** 标签中修改，对下次连接或会话生效 |
 | `promptTailGraceMs`、`idleSilenceMs`、`markerIdleMs`、`timeoutMs` | `150`、`2000`、`10000`、`30000` | 一次发送的返回时机 |
-| `maxReadBytes` | `49152` | 单次返回给模型的文本上限（字节）：一次 `terminal_send` 的输出和打开会话时的初始输出。超出时只保留最新的部分并标记 `truncated`，模型可用 `terminal_read` 分页查看更早的内容 |
+| `maxReadBytes` | `196608` | 单次返回给模型的文本上限（字节，即 192 KB）：一次 `terminal_send` 的输出和打开会话时的初始输出。超出时只保留最新的部分并标记 `truncated`，模型可用 `terminal_read` 分页查看更早的内容。可在 **设置** 标签中修改，对运行中的会话立即生效 |
 | `scrollbackLines`、`scrollbackMaxBytes` | `2000`、`1048576` | 保留的远端输出行数和字节数 |
-| `transferTimeoutMs` | `600000` | 单次文件上传/下载（SCP 或 SFTP）的总时限（毫秒），从批准之后开始计算 |
+| `transferTimeoutMs` | `600000` | 单次文件上传/下载（SCP 或 SFTP）的总时限（毫秒），从批准之后开始计算。可在 **设置** 标签中修改，对下次传输生效 |
 | `promptMarker` | `true` | 是否在远端 shell 中安装提示符标记 |
 
 ## 模型看到什么
