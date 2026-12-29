@@ -170,7 +170,7 @@ DSH Desktop 在 **插件 → 添加插件** 中输入 `dsh-ssh-session`。
 
 ## 源码结构
 
-`index.js` 是插件入口，注册终端后端、传输工具和网页路由；`client.js` 是浏览器一侧的主机编辑页面。`lib/` 下的 `hosts.js`、`paths.js` 负责主机文件与数据目录，`ssh/` 实现连接、SOCKS5 代理、会话与终端后端，`transfer/`、`scp/`、`sftp/` 实现文件传输及两种协议，`web/` 提供主机编辑、测试和数据清理路由。
+`index.js` 是插件入口，注册终端后端、传输工具和网页路由。浏览器一侧按 DSH 的 chunk 机制拆分：`client.js` 是入口，注册词典、`/ssh` 输入触发器和侧边栏入口，其余文件在页面首次打开时才由浏览器加载；`client.shared.js` 存放 Host 路由、调用和表单控件，`client.hosts-form.js` 和 `client.hosts-model.js` 是编辑器的表单算术与状态逻辑（不依赖 React），`client.hosts-card.js` 和 `client.hosts-page.js` 绘制主机卡片与编辑页，`client.settings.js` 是插件设置页。`lib/` 下的 `hosts.js`、`paths.js` 负责主机文件与数据目录，`ssh/` 实现连接、SOCKS5 代理、会话与终端后端，`transfer/`、`scp/`、`sftp/` 实现文件传输及两种协议，`web/` 提供主机编辑、测试和数据清理路由。
 
 ## 测试
 
