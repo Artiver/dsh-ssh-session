@@ -7,11 +7,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-
-/** The registrations the browser's module loader receives. */
-const registrations = []
-globalThis.window = { __ModuleLoader__: { load: (registration) => registrations.push(registration) } }
-await import('../client.js')
+import { loadClient } from './client-loader.mjs'
 
 /** The state the shimmed reducer returns; each test sets it before it draws. */
 let state
@@ -23,13 +19,13 @@ const React = {
   useEffect: () => {},
   useRef: () => ({ current: null }),
   useState: (initial) => [initial, () => {}],
+  lazy: (load) => ({ load }),
+  Suspense: 'Suspense',
 }
 
-const plugin = registrations[0].factory((name) => {
-  assert.equal(name, 'react')
-  return React
-})
-const { reduce, INITIAL } = plugin.hostsEditor
+const { plugin, chunk } = await loadClient(React)
+const { HostsEditor } = chunk('client.hosts-page.js')
+const { reduce, INITIAL } = chunk('client.hosts-model.js')
 
 const SNAPSHOT = {
   path: 'hosts.json',
@@ -74,12 +70,8 @@ function render(node) {
 
 /** @returns the editor component with the props the page passes it. */
 function editor() {
-  const ctx = context()
-  plugin.apply(ctx)
-  const page = ctx.components.find(({ options }) => options.name === 'main')
-  assert.ok(page !== undefined)
   const props = { t: (key) => key, load: () => new Promise(() => {}), save: () => ({}), saveText: () => ({}), template: () => ({}) }
-  return { component: page.component, props }
+  return { component: HostsEditor, props }
 }
 
 test('the editor draws the form for the hosts in the file', () => {
@@ -173,9 +165,6 @@ test('the Test button sends the draft entry to the Host and nothing when su has 
   const submitted = []
   state = reduce(INITIAL, { type: 'loaded', snapshot: SNAPSHOT })
   state = reduce(state, { type: 'expand', key: 'host-0', open: true })
-  const ctx = context()
-  plugin.apply(ctx)
-  const page = ctx.components.find(({ options }) => options.name === 'main')
   const props = {
     t: (key) => key,
     load: () => new Promise(() => {}),
@@ -187,7 +176,7 @@ test('the Test button sends the draft entry to the Host and nothing when su has 
       return { ok: true, value: { output: 'uid=0(root) gid=0(root)' } }
     },
   }
-  const tree = render(page.component(props))
+  const tree = render(HostsEditor(props))
   const testButton = find(tree, (node) => node.type === 'button' && node.props.children.includes('test'))
   assert.ok(testButton !== undefined)
   await testButton.props.onClick()
@@ -195,7 +184,7 @@ test('the Test button sends the draft entry to the Host and nothing when su has 
 
   // A newly added host asks for su and has no root password yet, so the form refuses it before calling the Host.
   state = reduce(reduce(INITIAL, { type: 'loaded', snapshot: { ...SNAPSHOT, hosts: [] } }), { type: 'add' })
-  const waiting = render(page.component(props))
+  const waiting = render(HostsEditor(props))
   const newTest = find(waiting, (node) => node.type === 'button' && node.props.children.includes('test'))
   await newTest.props.onClick()
   assert.equal(submitted.length, 1)
