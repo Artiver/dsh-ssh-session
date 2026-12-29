@@ -66,10 +66,11 @@ window.__ModuleLoader__.load({
       file: '主机文件：{path}',
       fileMissing: '文件还不存在，保存时会创建。',
       suNote: '勾选 su 的主机在登录后切换到 root；不勾选时会话以登录账号的身份运行。以 root 登录的主机不需要勾选。',
+      sectionConnection: '连接',
       fileTransfer: '文件传输方式',
       fileTransferScp: 'SCP',
       fileTransferSftp: 'SFTP',
-      fileTransferNote: 'SCP 通过 SSH exec 在远端运行 scp，不依赖 SFTP 子系统；SFTP 使用 SSH 的 SFTP 子系统。传输使用登录账号，不经过 su。',
+      fileTransferNote: '传输使用登录账号，不经过 su',
       noHosts: '还没有主机。添加一台后，模型就能用 ssh/<别名> 打开它的会话。',
       loading: '正在读取主机文件…',
       loadFailed: '无法读取主机文件（{code}）。',
@@ -245,6 +246,7 @@ window.__ModuleLoader__.load({
       file: 'Host file: {path}',
       fileMissing: 'The file does not exist yet. Saving creates it.',
       suNote: 'A host with su checked switches to root after login; without it the session runs as the login account. A host that is logged in to as root does not need it.',
+      sectionConnection: 'Connection',
       fileTransfer: 'File transfer protocol',
       fileTransferScp: 'SCP',
       fileTransferSftp: 'SFTP',
@@ -485,16 +487,25 @@ window.__ModuleLoader__.load({
 .dsh-ssh-cardAlias{margin:0;font-size:14px;line-height:20px;font-weight:500;overflow-wrap:anywhere}
 .dsh-ssh-cardSummary{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
 .dsh-ssh-cardHead .dsh-ssh-hostActions{margin-top:0}
-.dsh-ssh-hostBody{display:flex;flex-direction:column;gap:14px;container-type:inline-size}
-.dsh-ssh-hostHead{display:flex;align-items:flex-start;gap:8px;padding-bottom:14px;border-bottom:0.5px solid var(--dsw-alias-border-l1,var(--dsw-alias-border-l2))}
+.dsh-ssh-hostBody{display:flex;flex-direction:column;gap:12px;container-type:inline-size}
+.dsh-ssh-hostHead{display:flex;align-items:flex-start;gap:8px;padding-bottom:12px;border-bottom:0.5px solid var(--dsw-alias-border-l1,var(--dsw-alias-border-l2))}
 .dsh-ssh-alias{flex:1 1 auto;min-width:0}
 .dsh-ssh-hostActions{display:flex;flex:none;gap:4px;margin-top:24px}
+.dsh-ssh-section{display:flex;flex-direction:column;gap:12px;padding:12px 14px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,6px)}
+.dsh-ssh-sectionHead{display:flex;align-items:center;gap:8px;min-width:0}
+.dsh-ssh-sectionTitle{margin:0;font-size:12px;line-height:18px;font-weight:600;color:var(--dsw-alias-label-secondary)}
+.dsh-ssh-sectionToggle{display:flex;align-items:center;gap:8px;width:fit-content;max-width:100%;cursor:pointer;font-size:13px;line-height:20px}
+.dsh-ssh-sectionToggle input{flex:none;width:16px;height:16px;margin:0;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}
+.dsh-ssh-sectionToggle input:disabled{cursor:default}
+.dsh-ssh-sectionToggle .dsh-ssh-sectionTitle{color:var(--dsw-alias-label-primary);font-size:13px;font-weight:500}
+.dsh-ssh-sectionBody{display:flex;flex-direction:column;gap:12px;min-width:0}
+.dsh-ssh-inset{padding-top:12px;border-top:0.5px solid var(--dsw-alias-border-l1,var(--dsw-alias-border-l2))}
 .dsh-ssh-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.dsh-ssh-gridHost{display:grid;grid-template-columns:minmax(0,1fr) 132px;gap:12px}
 .dsh-ssh-field{display:flex;flex-direction:column;gap:6px;min-width:0}
 .dsh-ssh-label{font-size:12px;line-height:16px;color:var(--dsw-alias-label-secondary)}
 .dsh-ssh-required{margin-left:3px}
 .dsh-ssh-input{box-sizing:border-box;flex:none;min-width:0;height:32px;padding:0 10px;border:0.5px solid var(--dsw-alias-border-l4,var(--dsw-alias-border-l2));border-radius:var(--dsw-radius-md,6px);font:inherit;font-size:14px;line-height:22px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);transition:border-color .12s ease}
-.dsh-ssh-input[data-narrow='true']{max-width:120px}
 .dsh-ssh-input:focus{outline:none;border-color:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary))}
 .dsh-ssh-input:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary));outline-offset:1px}
 .dsh-ssh-input::placeholder{color:var(--dsw-alias-label-dimmed,var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary)))}
@@ -508,11 +519,13 @@ window.__ModuleLoader__.load({
 .dsh-ssh-raw{box-sizing:border-box;width:100%;min-height:240px;padding:10px;border:0.5px solid var(--dsw-alias-border-l4,var(--dsw-alias-border-l2));border-radius:var(--dsw-radius-md,6px);font:inherit;font-family:var(--dsw-font-mono,ui-monospace,Consolas,monospace);font-size:12.5px;line-height:18px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);resize:vertical}
 .dsh-ssh-raw:focus{outline:none;border-color:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary))}
 .dsh-ssh-raw:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary));outline-offset:1px}
-.dsh-ssh-check{display:flex;flex:1 1 auto;align-items:center;gap:8px;width:fit-content;font-size:13px;line-height:20px;cursor:pointer}
-.dsh-ssh-check input{flex:none;width:16px;height:16px;margin:0;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}
-.dsh-ssh-check input:disabled{cursor:default}
-.dsh-ssh-choices{display:flex;flex-wrap:wrap;align-items:center;gap:16px}
-@container (max-width:479px){.dsh-ssh-grid{grid-template-columns:minmax(0,1fr)}.dsh-ssh-hostHead,.dsh-ssh-cardHead{flex-wrap:wrap}.dsh-ssh-hostActions,.dsh-ssh-cardHead .dsh-ssh-hostActions{margin-top:0;margin-left:auto}}
+.dsh-ssh-options{display:flex;flex-wrap:wrap;gap:8px}
+.dsh-ssh-option{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:0.5px solid var(--dsw-alias-border-l3,var(--dsw-alias-border-l2));border-radius:999px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);cursor:pointer}
+.dsh-ssh-option[data-checked='true']{border-color:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary));color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-1))}
+.dsh-ssh-option input{flex:none;width:14px;height:14px;margin:0;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}
+.dsh-ssh-option input:disabled{cursor:default}
+@media (hover: hover){.dsh-ssh-option:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-1))}}
+@container (max-width:479px){.dsh-ssh-grid,.dsh-ssh-gridHost{grid-template-columns:minmax(0,1fr)}.dsh-ssh-hostHead,.dsh-ssh-cardHead{flex-wrap:wrap}.dsh-ssh-hostActions,.dsh-ssh-cardHead .dsh-ssh-hostActions{margin-top:0;margin-left:auto}}
 ${BUTTON_CSS}
 .dsh-ssh-button[data-variant='primary']{border-color:transparent;background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary));color:var(--dsw-alias-label-primary-foreground,#fff)}
 .dsh-ssh-button[data-variant='danger']{border-color:transparent;color:var(--dsw-alias-state-error-primary)}
@@ -1683,7 +1696,7 @@ ${BUTTON_CSS}
      * @returns the field.
      */
     function FieldInput({ draft, field, options = {}, t, update, shown, busy, problem }) {
-      const { secret = false, required = false, narrow = false, placeholder = '', inputMode } = options
+      const { secret = false, required = false, placeholder = '', inputMode } = options
       const id = idOf(draft.key, field)
       const problemId = problemIdOf(draft.key, field)
       const revealed = shown[id] === true
@@ -1698,7 +1711,6 @@ ${BUTTON_CSS}
         autoComplete: secret ? 'new-password' : 'off',
         spellCheck: false,
         'data-invalid': problem ? 'true' : undefined,
-        'data-narrow': narrow ? 'true' : undefined,
         'aria-invalid': problem ? 'true' : undefined,
         'aria-required': required ? 'true' : undefined,
         'aria-describedby': problem ? problemId : undefined,
@@ -1731,11 +1743,18 @@ ${BUTTON_CSS}
       const entryProblem = problemIn('entry')
       const proxyProblem = problemIn('proxy')
       const transferProblem = problemIn('fileTransfer')
+      const connectionLabelId = `${idOf(draft.key, 'connection')}-label`
       const transferLabelId = `${idOf(draft.key, 'fileTransfer')}-label`
-      // A problem in a root field is shown beside the su box while su is off and the field is not drawn.
-      const hiddenRoot = draft.su ? [] : cardProblems.filter((problem) => problem.field === 'rootPassword' || problem.field === 'rootUsername')
+      // A problem in a field the su panel hides is still shown beside the toggle, so saving is never blocked silently.
+      const hiddenRoot = draft.su
+        ? []
+        : cardProblems.filter((problem) => ['rootPassword', 'rootUsername', 'suPromptPattern'].includes(problem.field))
       const input = (field, options) => h(FieldInput, { draft, field, options, t, update, shown, busy, problem: problemIn(field) })
-      const transferChoice = (mode) => h('label', { key: mode, className: 'dsh-ssh-check' },
+      const transferChoice = (mode) => h('label', {
+        key: mode,
+        className: 'dsh-ssh-option',
+        'data-checked': draft.fileTransfer === mode ? 'true' : undefined,
+      },
         h('input', {
           id: mode === 'scp' ? idOf(draft.key, 'fileTransfer') : `${idOf(draft.key, 'fileTransfer')}-${mode}`,
           type: 'radio',
@@ -1798,62 +1817,70 @@ ${BUTTON_CSS}
               removeButton)),
           entryProblem ? h('p', { className: 'dsh-ssh-problem' }, textOfProblem(t, entryProblem)) : null,
           // Where the host is: its address takes the room, its port is a short number.
-          h('div', { className: 'dsh-ssh-grid' },
-            input('host', { required: true }),
-            input('port', { narrow: true, placeholder: t('portPlaceholder'), inputMode: 'numeric' })),
-          // The account the session is opened with.
-          h('div', { className: 'dsh-ssh-grid' },
-            input('username', { required: true }),
-            input('password', { required: true, secret: true })),
+          h('section', { key: 'connection', className: 'dsh-ssh-section', 'aria-labelledby': connectionLabelId },
+            h('div', { className: 'dsh-ssh-sectionHead' },
+              h('h3', { id: connectionLabelId, className: 'dsh-ssh-sectionTitle' }, t('sectionConnection'))),
+            h('div', { className: 'dsh-ssh-sectionBody' },
+              h('div', { className: 'dsh-ssh-gridHost' },
+                input('host', { required: true }),
+                input('port', { placeholder: t('portPlaceholder'), inputMode: 'numeric' })),
+              h('div', { className: 'dsh-ssh-grid' },
+                input('username', { required: true }),
+                input('password', { required: true, secret: true })))),
           // The protocol used when the model uploads or downloads files on this host.
-          h('div', {
-            key: 'file-transfer',
-            className: 'dsh-ssh-field',
-            role: 'radiogroup',
-            'aria-labelledby': transferLabelId,
-            'aria-describedby': transferProblem ? problemIdOf(draft.key, 'fileTransfer') : undefined,
-          },
-          h('span', { id: transferLabelId, className: 'dsh-ssh-label' }, t('fileTransfer')),
-          h('div', { className: 'dsh-ssh-choices' }, transferChoice('scp'), transferChoice('sftp'))),
-          h('p', { key: 'file-transfer-note', className: 'dsh-ssh-note' }, t('fileTransferNote')),
-          transferProblem ? h('p', { key: 'file-transfer-problem', id: problemIdOf(draft.key, 'fileTransfer'), className: 'dsh-ssh-problem' }, textOfProblem(t, transferProblem)) : null,
+          h('section', { key: 'transfer', className: 'dsh-ssh-section' },
+            h('div', { className: 'dsh-ssh-sectionHead' },
+              h('h3', { id: transferLabelId, className: 'dsh-ssh-sectionTitle' }, t('fileTransfer'))),
+            h('div', {
+              className: 'dsh-ssh-options',
+              role: 'radiogroup',
+              'aria-labelledby': transferLabelId,
+              'aria-describedby': transferProblem ? problemIdOf(draft.key, 'fileTransfer') : undefined,
+            }, transferChoice('scp'), transferChoice('sftp')),
+            transferProblem ? h('p', { key: 'file-transfer-problem', id: problemIdOf(draft.key, 'fileTransfer'), className: 'dsh-ssh-problem' }, textOfProblem(t, transferProblem)) : null,
+            h('p', { className: 'dsh-ssh-note' }, t('fileTransferNote'))),
           // The hop between this Host and the SSH server. The proxy is optional and independent of su.
-          h('label', { className: 'dsh-ssh-check' },
-            h('input', {
-              id: idOf(draft.key, 'proxy'),
-              type: 'checkbox',
-              checked: draft.proxyEnabled,
-              'aria-describedby': proxyProblem ? problemIdOf(draft.key, 'proxy') : undefined,
-              'aria-invalid': proxyProblem ? 'true' : undefined,
-              disabled: busy,
-              onChange: () => update({ type: 'edit', key: draft.key, field: 'proxyEnabled', value: !draft.proxyEnabled }),
-            }),
-            t('proxy')),
-          proxyProblem ? h('p', { id: problemIdOf(draft.key, 'proxy'), className: 'dsh-ssh-problem' }, textOfProblem(t, proxyProblem)) : null,
-          draft.proxyEnabled ? [
-            h('div', { key: 'proxy-address', className: 'dsh-ssh-grid' },
-              input('proxyHost', { required: true, placeholder: t('proxyHostPlaceholder') }),
-              input('proxyPort', { narrow: true, placeholder: t('proxyPortPlaceholder'), inputMode: 'numeric' })),
-            h('div', { key: 'proxy-auth', className: 'dsh-ssh-grid' },
-              input('proxyUsername'),
-              input('proxyPassword', { secret: true })),
-            h('p', { key: 'proxy-note', className: 'dsh-ssh-note' }, t('proxyNote')),
-          ] : null,
-          h('label', { className: 'dsh-ssh-check' },
-            h('input', {
-              type: 'checkbox',
-              checked: draft.su,
-              'aria-describedby': hiddenRoot.length === 0 ? undefined : hiddenRoot.map((problem) => problemIdOf(draft.key, problem.field)).join(' '),
-              disabled: busy,
-              onChange: () => update({ type: 'edit', key: draft.key, field: 'su', value: !draft.su }),
-            }),
-            t('su')),
-          ...hiddenRoot.map((problem) => h('p', { key: problem.field, id: problemIdOf(draft.key, problem.field), className: 'dsh-ssh-problem' }, textOfProblem(t, problem))),
-          draft.su ? h('div', { className: 'dsh-ssh-grid' },
-            input('rootUsername', { placeholder: t('rootUsernamePlaceholder') }),
-            input('rootPassword', { required: true, secret: true })) : null,
-          // How the su prompt is told apart from ordinary output.
-          input('suPromptPattern', { placeholder: t('suPromptPatternPlaceholder') })))
+          h('section', { key: 'proxy', className: 'dsh-ssh-section', 'data-enabled': draft.proxyEnabled ? 'true' : 'false' },
+            h('div', { className: 'dsh-ssh-sectionHead' },
+              h('label', { className: 'dsh-ssh-sectionToggle' },
+                h('input', {
+                  id: idOf(draft.key, 'proxy'),
+                  type: 'checkbox',
+                  checked: draft.proxyEnabled,
+                  'aria-describedby': proxyProblem ? problemIdOf(draft.key, 'proxy') : undefined,
+                  'aria-invalid': proxyProblem ? 'true' : undefined,
+                  disabled: busy,
+                  onChange: () => update({ type: 'edit', key: draft.key, field: 'proxyEnabled', value: !draft.proxyEnabled }),
+                }),
+                h('span', { className: 'dsh-ssh-sectionTitle' }, t('proxy')))),
+            proxyProblem ? h('p', { id: problemIdOf(draft.key, 'proxy'), className: 'dsh-ssh-problem' }, textOfProblem(t, proxyProblem)) : null,
+            draft.proxyEnabled ? h('div', { className: 'dsh-ssh-sectionBody dsh-ssh-inset' },
+              h('div', { className: 'dsh-ssh-gridHost' },
+                input('proxyHost', { required: true, placeholder: t('proxyHostPlaceholder') }),
+                input('proxyPort', { placeholder: t('proxyPortPlaceholder'), inputMode: 'numeric' })),
+              h('div', { className: 'dsh-ssh-grid' },
+                input('proxyUsername'),
+                input('proxyPassword', { secret: true })),
+              h('p', { className: 'dsh-ssh-note' }, t('proxyNote'))) : null),
+          h('section', { key: 'root', className: 'dsh-ssh-section', 'data-enabled': draft.su ? 'true' : 'false' },
+            h('div', { className: 'dsh-ssh-sectionHead' },
+              h('label', { className: 'dsh-ssh-sectionToggle' },
+                h('input', {
+                  id: idOf(draft.key, 'su'),
+                  type: 'checkbox',
+                  checked: draft.su,
+                  'aria-describedby': hiddenRoot.length === 0 ? undefined : hiddenRoot.map((problem) => problemIdOf(draft.key, problem.field)).join(' '),
+                  disabled: busy,
+                  onChange: () => update({ type: 'edit', key: draft.key, field: 'su', value: !draft.su }),
+                }),
+                h('span', { className: 'dsh-ssh-sectionTitle' }, t('su')))),
+            ...hiddenRoot.map((problem) => h('p', { key: problem.field, id: problemIdOf(draft.key, problem.field), className: 'dsh-ssh-problem' }, textOfProblem(t, problem))),
+            draft.su ? h('div', { className: 'dsh-ssh-sectionBody dsh-ssh-inset' },
+              h('div', { className: 'dsh-ssh-grid' },
+                input('rootUsername', { placeholder: t('rootUsernamePlaceholder') }),
+                input('rootPassword', { required: true, secret: true })),
+              // How the su prompt is told apart from ordinary output.
+              input('suPromptPattern', { placeholder: t('suPromptPatternPlaceholder') })) : null)))
     }
 
     /**

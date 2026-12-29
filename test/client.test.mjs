@@ -623,6 +623,58 @@ test('a host is a card that shows its form only while it is edited', () => {
   assert.equal(expandedOf(loaded, asking, localProblemsOf([asking])), true)
 })
 
+test('an expanded host groups its fields into sections and hides inactive proxy and su panels', () => {
+  const proxied = { ...ENTRY, proxy: { type: 'socks5', host: '127.0.0.1', port: 1080 } }
+  let prepared = showing([{ alias: 'nas', entry: VALID }, { alias: 'box', entry: proxied }])
+  prepared = reduce(prepared, { type: 'expand', key: 'host-0', open: true })
+  prepared = reduce(prepared, { type: 'expand', key: 'host-1', open: true })
+  const fakeReact = {
+    createElement: (type, props, ...children) => {
+      const element = { type, props: { ...props, children } }
+      return typeof type === 'function' ? type({ ...props, children }) : element
+    },
+    useState: (initial) => [initial, () => {}],
+    useReducer: () => [prepared, () => {}],
+    useRef: (initial) => ({ current: initial }),
+    useEffect: () => {},
+  }
+  const withReact = registrations[0].factory((name) => {
+    assert.equal(name, 'react')
+    return fakeReact
+  })
+  const ctx = context()
+  withReact.apply(ctx)
+  const page = ctx.entries.find(({ options }) => options.name === 'main')
+  const never = () => Promise.resolve()
+  const tree = page.component({ t: (key) => key, load: never, save: never, saveText: never, template: never, test: never, trust: never })
+  const nodes = []
+  const walk = (node) => {
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item)
+      return
+    }
+    if (node === null || typeof node !== 'object') return
+    nodes.push(node)
+    if (node.props?.children !== undefined) walk(node.props.children)
+  }
+  walk(tree)
+  const sections = nodes.filter((node) => node?.type === 'section' && node.props.className === 'dsh-ssh-section')
+  assert.equal(sections.length, 8)
+  assert.deepEqual(nodes.filter((node) => node?.type === 'h3').map((node) => node.props.children[0]), [
+    'sectionConnection', 'fileTransfer', 'sectionConnection', 'fileTransfer',
+  ])
+  const inputs = new Map(nodes.filter((node) => node?.type === 'input' && node.props.id !== undefined).map((node) => [node.props.id, node]))
+  for (const field of ['rootUsername', 'rootPassword', 'suPromptPattern', 'proxyHost', 'proxyPort', 'proxyUsername', 'proxyPassword']) {
+    assert.equal(inputs.has(`dsh-ssh-host-0-${field}`), false, field)
+  }
+  for (const field of ['alias', 'host', 'port', 'username', 'password', 'proxy', 'su']) {
+    assert.equal(inputs.has(`dsh-ssh-host-0-${field}`), true, field)
+  }
+  for (const field of ['proxyHost', 'proxyPort', 'proxyUsername', 'proxyPassword', 'rootUsername', 'rootPassword', 'suPromptPattern']) {
+    assert.equal(inputs.has(`dsh-ssh-host-1-${field}`), true, field)
+  }
+})
+
 test('a host is copied with every setting of its host and a name that no other host has', () => {
   const now = new Date(2026, 11, 10, 11, 33, 22).getTime()
   assert.equal(copyName('nas', now), 'nas-20261210-113322')
