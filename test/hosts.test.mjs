@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { HostsError, aliasReader, inspectEntry, listAliases, loadEntry, parseHostFileText, readHostTable, validateEntry } from '../lib/hosts.js'
+import { HostsError, aliasReader, inspectEntry, listAliases, loadEntry, parseJsonText, readHostTable, validateEntry } from '../lib/hosts.js'
 import { nextWriteTime, writeLater } from './support.mjs'
 
 const VALID = { host: '10.0.0.5', port: 2222, username: 'ubuntu', password: 'login-secret', rootUsername: 'root', rootPassword: 'root-secret' }
@@ -108,10 +108,10 @@ test('inspectEntry lists every broken field of one entry in a stable order', () 
 })
 
 test('host file text parsing accepts a byte order mark and rejects non-JSON', () => {
-  assert.deepEqual(parseHostFileText('\uFEFF{"hosts":{"nas":{}}}'), { hosts: { nas: {} } })
-  assert.deepEqual(parseHostFileText('{"hosts":{}}'), { hosts: {} })
-  assert.equal(parseHostFileText('{"hosts": ['), undefined)
-  assert.equal(parseHostFileText(''), undefined)
+  assert.deepEqual(parseJsonText('\uFEFF{"hosts":{"nas":{}}}'), { hosts: { nas: {} } })
+  assert.deepEqual(parseJsonText('{"hosts":{}}'), { hosts: {} })
+  assert.equal(parseJsonText('{"hosts": ['), undefined)
+  assert.equal(parseJsonText(''), undefined)
 })
 
 test('readHostTable explains an unreadable, malformed or wrongly shaped file without naming its path', (t) => {
