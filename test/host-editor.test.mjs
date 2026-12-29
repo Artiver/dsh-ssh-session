@@ -9,7 +9,9 @@ import { createHash } from 'node:crypto'
 import { chmodSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { HOSTS_ROUTE, HOSTS_TEMPLATE_ROUTE, HOSTS_TEST_ROUTE, HOSTS_TEXT_ROUTE, HOSTS_TRUST_ROUTE, MAX_BODY_BYTES, readForEditor, registerHostRoutes, saveEntries, saveText, tableProblems } from '../lib/web/host-editor.js'
+import { HOSTS_ROUTE, HOSTS_TEMPLATE_ROUTE, HOSTS_TEXT_ROUTE, readForEditor, registerHostRoutes, saveEntries, saveText, tableProblems } from '../lib/web/host-editor.js'
+import { HOSTS_TEST_ROUTE, HOSTS_TRUST_ROUTE } from '../lib/web/host-test.js'
+import { MAX_BODY_BYTES } from '../lib/web/http.js'
 import { call, connection, nextWriteTime, posted, refusalOf, writeLater } from './support.mjs'
 
 const VALID = { host: '10.0.0.5', username: 'ubuntu', password: 'login-secret' }
