@@ -2,6 +2,8 @@
 
 一个 DSH bundle：让智能体在**已配置的主机**上打开持久的 root SSH 会话，并按主机选择经典 SCP 或 SFTP 上传、下载单个文件。会话和传输由 DSH 的 Host 进程直接持有，不启动本地终端，在受限的沙箱模式下也能使用；主机可以经过 SOCKS5 代理连接。连接信息和密码只保存在本地主机文件中，**不经过大模型**。
 
+![trigger](./assets/1.gif)
+
 ## 功能
 
 - 为每个主机别名注册终端类型 `ssh/<别名>`，通过随附的六个 `terminal_*` 工具（`terminal_open`、`terminal_send`、`terminal_read`、`terminal_signal`、`terminal_close`、`terminal_list`）操作。登录后按配置执行 `su` 切换到 root；未配置 `rootPassword` 时直接使用登录账号的 shell。
@@ -40,14 +42,21 @@ DSH Desktop 在 **插件 → 添加插件** 中输入 `dsh-ssh-session`。
 ```json
 {
   "hosts": {
-    "nas": {
+    "ubuntu": {
       "host": "192.168.1.20",
       "port": 22,
       "username": "ubuntu",
       "password": "登录密码",
       "rootUsername": "root",
       "rootPassword": "root 密码",
-      "fileTransfer": "sftp"
+      "fileTransfer": "sftp",
+      "proxy": {
+        "type": "socks5",
+        "host": "127.0.0.1",
+        "port": 7890,
+        "username": "代理账号",
+        "password": "代理密码"
+      }
     }
   }
 }
@@ -66,26 +75,6 @@ DSH Desktop 在 **插件 → 添加插件** 中输入 `dsh-ssh-session`。
 `rootUsername` 和 `rootPassword` 都有值时，会话登录后执行 `su` 并应答一次密码；否则直接打开登录账号的 shell。以 root 直接登录的主机因此不需要再填 root 密码。
 
 需要经过 SOCKS5 代理的主机，在条目里加一个 `proxy` 对象：
-
-```json
-{
-  "hosts": {
-    "internal": {
-      "host": "git.internal",
-      "port": 22,
-      "username": "ubuntu",
-      "password": "登录密码",
-      "proxy": {
-        "type": "socks5",
-        "host": "127.0.0.1",
-        "port": 7890,
-        "username": "代理账号",
-        "password": "代理密码"
-      }
-    }
-  }
-}
-```
 
 | `proxy` 字段 | 必填 | 说明 |
 | --- | --- | --- |
