@@ -1,6 +1,6 @@
 {
   "name": "dsh-ssh-session",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Persistent root SSH sessions for the terminal_* tools and single-file SCP or SFTP upload/download, held by the DSH Host process; hosts may connect through an optional SOCKS5 proxy, and credentials come from a host file and never reach the model",
   "type": "module",
   "main": "index.js",
@@ -40,7 +40,7 @@
     "dsh": "^0.4.0-rc.1"
   },
   "dependencies": {
-    "@electerm/ssh2": "^1.25.1",
+    "@electerm/ssh2": "^1.27.0",
     "@deepseek-ai/dsh-home-paths": "^0.4.0-rc.1",
     "@deepseek-ai/schemastery": "~3.21.0",
     "socks": "^2.8.11"
