@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import { appendFileSync, existsSync, readdirSync, readFileSync, statSync, truncateSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { abortError, raceAbort } from '../lib/transfer/abort.js'
-import { localWriteError, openLocalSource, replaceLocalFile, writeAll, withDownloadTarget } from '../lib/transfer/local.js'
+import { codeOf, localWriteError, openLocalSource, replaceLocalFile, writeAll, withDownloadTarget } from '../lib/transfer/local.js'
 import { sanitizeRemoteText } from '../lib/transfer/text.js'
 import { workspace } from './session-support.mjs'
 
@@ -112,6 +112,9 @@ test('replaceLocalFile moves a finished temporary file over the target', async (
     assert.match(error.message, /^cannot replace the local file \((EISDIR|ENOTEMPTY|EPERM)\)$/)
     return true
   })
+  // On Windows the rename is refused with EPERM and the retry's rm with ERR_FS_EISDIR,
+  // which is reported by the code the rename has on other systems.
+  assert.equal(codeOf({ code: 'ERR_FS_EISDIR' }), 'EISDIR')
 })
 
 test('an upload reads its source in chunks and refuses a file that changed', async (t) => {
@@ -123,7 +126,8 @@ test('an upload reads its source in chunks and refuses a file that changed', asy
   const local = { path: room.path('big.bin'), size }
   const source = await openLocalSource(local)
   try {
-    assert.equal(source.mode & 0o777, 0o640)
+    // Windows reports every writable file as 0o666; the bits are advisory there.
+    if (process.platform !== 'win32') assert.equal(source.mode & 0o777, 0o640)
     assert.equal(source.size, size)
     const chunks = []
     const sent = await source.pump(async (piece, offset) => {

@@ -33,7 +33,8 @@ test('an upload source resolves inside the workspace and reports its size and pe
   assert.equal(one.given, 'notes.txt')
   assert.equal(one.path, room.path('notes.txt'))
   assert.equal(one.size, 5)
-  assert.equal(one.mode & 0o777, 0o640)
+  // Windows reports every writable file as 0o666; the bits are advisory there.
+  if (process.platform !== 'win32') assert.equal(one.mode & 0o777, 0o640)
   // Subdirectories and absolute paths inside the workspace are equally valid.
   const nested = await resolveLocalUpload(room.root, join(room.root, 'sub', 'data.bin'))
   assert.equal(nested.path, room.path('sub/data.bin'))

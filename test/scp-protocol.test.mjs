@@ -208,15 +208,26 @@ test('control lines are bounded and can be cancelled while waiting for data', as
 test('readData delivers the exact declared size across chunks and leaves following bytes for the next read', async () => {
   const stream = new ScriptedStream()
   const channel = new ScpChannel(stream)
-  stream.feed(Buffer.from('ab'), Buffer.from('cdef'))
+  stream.feed(Buffer.from('ab'))
   const pieces = []
   await channel.readData(5, async (piece) => {
     pieces.push(piece.toString())
+    // The second chunk arrives once the first has been delivered: a stream hands over
+    // everything buffered before a read as one chunk on some Node versions.
+    if (pieces.length === 1) stream.feed(Buffer.from('cdef'))
   })
   assert.deepEqual(pieces, ['ab', 'cde'])
   assert.equal(await channel.readByte(), 'f'.charCodeAt(0))
   stream.feed('g')
   assert.equal(await channel.readByte(), 'g'.charCodeAt(0))
+  // One chunk longer than the declared size is cut, and the rest stays for the next read.
+  const merged = new ScriptedStream()
+  const mergedChannel = new ScpChannel(merged)
+  merged.feed(Buffer.from('abcdef'))
+  const whole = []
+  await mergedChannel.readData(5, async (piece) => { whole.push(piece.toString()) })
+  assert.deepEqual(whole, ['abcde'])
+  assert.equal(await mergedChannel.readByte(), 'f'.charCodeAt(0))
 
   // Zero bytes reads nothing and never waits for input.
   let called = false
